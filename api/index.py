@@ -18,6 +18,9 @@ KEYBOARD = {
     "resize_keyboard": True,
 }
 
+# Mini App manzili — "Open App" tugmasi shuni ochadi
+OPEN_APP_URL = "https://olam-miniapp.vercel.app"
+
 
 def _api(method: str, payload: dict) -> None:
     req = urllib.request.Request(
@@ -29,9 +32,16 @@ def _api(method: str, payload: dict) -> None:
         pass
 
 
-def send(chat_id, text: str, with_keyboard: bool = False) -> None:
+def send(
+    chat_id,
+    text: str,
+    with_keyboard: bool = False,
+    inline: list | None = None,
+) -> None:
     payload = {"chat_id": chat_id, "text": text}
-    if with_keyboard:
+    if inline is not None:
+        payload["reply_markup"] = json.dumps({"inline_keyboard": inline})
+    elif with_keyboard:
         payload["reply_markup"] = json.dumps(KEYBOARD)
     try:
         _api("sendMessage", payload)
@@ -50,13 +60,12 @@ def handle(update: dict) -> None:
     if text.startswith("/start"):
         send(
             chat_id,
-            f"Assalomu alaykum, {first}! 👋\n\n"
-            "Men Olam botman.\n"
-            "Bu yerdan o'ynaylasiz, yangi retseptlar o'rganasiz va "
-            "kundalik ishlarni tez bajarasiz.\n\n"
-            "Bot hozircha rivojlanmoqda — tez orada ko'proq funksiyalar "
-            "qo'shiladi! 🚀",
-            with_keyboard=True,
+            f"Assalomu alaykum, {first}!\n\n"
+            "ONE SUPER APP'ga xush kelibsiz!\n\n"
+            "🚀 O'yinlar, mazali retseptlar va foydali imkoniyatlar "
+            "sizni kutmoqda.\n\n"
+            "boshlash uchun Open App ni bosing",
+            inline=[[{"text": "🚀 Open App", "web_app": {"url": OPEN_APP_URL}}]],
         )
     elif text.startswith("/help") or text == "ℹ️ Yordam":
         send(
