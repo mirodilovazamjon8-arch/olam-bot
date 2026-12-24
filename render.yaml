@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: olam-bot
+    runtime: python
+    pythonVersion: "3.12"
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python bot.py
+    healthCheckPath: /health
+    envVars:
+      - key: TELEGRAM_TOKEN
+        sync: false

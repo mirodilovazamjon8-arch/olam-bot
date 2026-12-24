@@ -1,0 +1,47 @@
+# Olam bot 🤖
+
+Telegram bot: `/start` bosilganda salom xabari va boshqa buyruqlar.
+Polling + health endpoint (`/health`) — server uxlamaydigan holda ishlash uchun.
+
+## Funksiyalar
+
+- `/start` — salomlashish xabari (ism bilan) + klaviatura
+- `/help` yoki "ℹ️ Yordam" — buyruqlar ro'yxati
+- `🏠 Menyu` — bosh sahifaga qaytish
+- `GET /health` — tashqi ping uchun (UptimeRobot va h.k.)
+
+## Lokal ishga tushirish
+
+```bash
+pip install -r requirements.txt
+export TELEGRAM_TOKEN="123456:ABC..."   # BotFather'dan olingan token
+python bot.py
+```
+
+## Render'da deploy (bepul, karta kerak emas)
+
+1. [render.com](https://render.com) → **GitHub** bilan kiring
+2. **New → Web Service** → `olam-bot` repo'sini tanlang
+3. Plan: **Free** (512 MB)
+4. Environment → **Add Environment Variable**:
+   - `TELEGRAM_TOKEN` = BotFather'dan olingan token
+5. **Create Web Service** → deploy boshlanadi
+6. Servis URL'sini oling (masalan `https://olam-bot.onrender.com`)
+
+## Server uxlamay uchun (muhim!)
+
+Render bepul servisi 15 daqiqada hech kim kirmasa uxlaydi.
+Uni uyg'oniq tutish uchun:
+
+1. [uptimerobot.com](https://uptimerobot.com) → bepul hisob oching
+2. **Add New Monitor** → Type: **HTTP(s)** → URL: `https://sizning-url.onrender.com/health`
+3. Interval: **5 minutes**
+
+Har 5 daqiqada ping kelgani uchun servis hech qachon uxlamaydi
+(oyiga ~730 soat — bepul 750 soatga sig'adi).
+
+## Telegram'da botni ulash
+
+1. [@BotFather](https://t.me/BotFather) → `/mybots` → botingiz
+2. **Bot Settings** → orqali kerakli sozlamalarni o'zgartiring
+3. Botga `/start` yozing — salom xabari kelishi kerak
