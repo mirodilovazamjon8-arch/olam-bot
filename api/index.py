@@ -976,6 +976,12 @@ def tick() -> dict:
 # =========================================================================
 
 def handle(update: dict) -> None:
+    # Har qanday yangilanishda timeoutlarni ilgari surish (avtomatik tick)
+    try:
+        tick()
+    except Exception:
+        pass
+
     # ---- Callback (Mafia tugmalari) ----
     cb = update.get("callback_query")
     if cb:
