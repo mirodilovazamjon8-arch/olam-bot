@@ -1,7 +1,9 @@
 """@onesuperapp bot — Vercel serverless webhook (WSGI).
 
-GET — sog'liq (health), POST — Telegram update qayta ishlash.
-Faqat stdlib — kutubxona shart emas.
+- /start → xush kelibsiz xabari + Open App (mini app) + rangli menyu
+- Tugmalar: Boshlash, Mafia, Retseptlar, Qo'llab-quvvatlash
+- Bot API 9.4: style (success=yo'shil) + icon_custom_emoji_id (animatsiyali emoji)
+  Ikonkalar Premium talab qiladi — Telegram rad etsa, oddiy emoji ga tushadi.
 """
 
 import json
@@ -11,15 +13,71 @@ import urllib.request
 TOKEN = os.environ.get("TELEGRAM_TOKEN", "")
 API = f"https://api.telegram.org/bot{TOKEN}"
 
-KEYBOARD = {
-    "keyboard": [
-        [{"text": "\U0001f3e0 Menyu"}, {"text": "ℹ️ Yordam"}],
-    ],
-    "resize_keyboard": True,
-}
-
 # Mini App manzili — "Open App" tugmasi shuni ochadi
 OPEN_APP_URL = "https://olam-miniapp.vercel.app"
+
+# Tasdiqlangan custom emoji ID lari (getCustomEmojiStickers bilan tekshirilgan)
+ICON_START = "5445284980978621387"    # 🚀
+ICON_MAFIA = "5891093751555694829"    # 🎭
+ICON_RECIPES = "5388747006451655179"  # 🍳
+ICON_SUPPORT = "6007938409857815902"  # 🎧
+
+OPEN_APP_INLINE = [
+    [
+        {
+            "text": "🚀 Open App",
+            "web_app": {"url": OPEN_APP_URL},
+            "style": "success",
+        }
+    ]
+]
+
+
+def _menu(icon: bool) -> dict:
+    """Pastki menyu:1-uzun Boshlash, keyin Mafia|Retseptlar, Qo'llab-quvvatlash."""
+    if icon:
+        rows = [
+            [
+                {
+                    "text": "Boshlash",
+                    "style": "success",
+                    "icon_custom_emoji_id": ICON_START,
+                }
+            ],
+            [
+                {
+                    "text": "Mafia",
+                    "style": "success",
+                    "icon_custom_emoji_id": ICON_MAFIA,
+                },
+                {
+                    "text": "Retseptlar",
+                    "style": "success",
+                    "icon_custom_emoji_id": ICON_RECIPES,
+                },
+            ],
+            [
+                {
+                    "text": "Qo'llab-quvvatlash",
+                    "style": "success",
+                    "icon_custom_emoji_id": ICON_SUPPORT,
+                }
+            ],
+        ]
+    else:
+        rows = [
+            [{"text": "🚀 Boshlash", "style": "success"}],
+            [
+                {"text": "🎭 Mafia", "style": "success"},
+                {"text": "🍳 Retseptlar", "style": "success"},
+            ],
+            [{"text": "🎧 Qo'llab-quvvatlash", "style": "success"}],
+        ]
+    return {
+        "keyboard": rows,
+        "resize_keyboard": True,
+        "is_persistent": True,
+    }
 
 
 def _api(method: str, payload: dict) -> None:
@@ -35,18 +93,36 @@ def _api(method: str, payload: dict) -> None:
 def send(
     chat_id,
     text: str,
-    with_keyboard: bool = False,
     inline: list | None = None,
+    menu: bool = False,
 ) -> None:
-    payload = {"chat_id": chat_id, "text": text}
-    if inline is not None:
-        payload["reply_markup"] = json.dumps({"inline_keyboard": inline})
-    elif with_keyboard:
-        payload["reply_markup"] = json.dumps(KEYBOARD)
-    try:
-        _api("sendMessage", payload)
-    except Exception:
-        pass
+    """Xabar yuboradi. menu=True — rangli menyu ilova qilinadi.
+
+    Menyu avval ikonkali (animatsiyali emoji) variantda yuboriladi;
+    Telegram rad etsa — oddiy emoji variantga tushadi.
+    """
+    if menu:
+        variants = [_menu(True), _menu(False)]
+    elif inline is not None:
+        variants = [{"inline_keyboard": inline}]
+    else:
+        variants = [None]
+
+    for markup in variants:
+        payload = {"chat_id": chat_id, "text": text}
+        if markup is not None:
+            payload["reply_markup"] = json.dumps(markup)
+        try:
+            _api("sendMessage", payload)
+            return
+        except Exception:
+            continue
+
+
+def _btn(text: str, label: str) -> bool:
+    """Tugma matnini tekshiradi (ikonkali va oddiy variantlarda)."""
+    t = text.strip()
+    return t == label or t.endswith(" " + label)
 
 
 def handle(update: dict) -> None:
@@ -57,7 +133,8 @@ def handle(update: dict) -> None:
         return
     first = (msg.get("from") or {}).get("first_name") or "do'st"
 
-    if text.startswith("/start"):
+    # ---- /start va "Boshlash" ----
+    if text.startswith("/start") or _btn(text, "Boshlash"):
         send(
             chat_id,
             f"Assalomu alaykum, {first}!\n\n"
@@ -65,18 +142,63 @@ def handle(update: dict) -> None:
             "🚀 O'yinlar, mazali retseptlar va foydali imkoniyatlar "
             "sizni kutmoqda.\n\n"
             "boshlash uchun Open App ni bosing",
-            inline=[[{"text": "🚀 Open App", "web_app": {"url": OPEN_APP_URL}}]],
+            inline=OPEN_APP_INLINE,
         )
-    elif text.startswith("/help") or text == "ℹ️ Yordam":
         send(
             chat_id,
-            "Buyruqlar:\n/start — botni boshlash\n/help — bu yordam",
-            with_keyboard=True,
+            "👇 Quyidagi menyu orqali tanlang:",
+            menu=True,
         )
-    elif text == "\U0001f3e0 Menyu":
-        send(chat_id, "Bosh menyu. Quyidagilardan birini tanlang:", with_keyboard=True)
-    else:
-        send(chat_id, "Buyruqni bilmadim. /start yoki /help yozing.")
+        return
+
+    # ---- Mafia ----
+    if _btn(text, "Mafia"):
+        send(
+            chat_id,
+            "🕵️ Mafia o'yini tez orada!\n\n"
+            "Rol o'ynash, bluf va durang — birinchi o'yin shu yerda "
+            "boshlanadi. Tayyor turing! 🎭",
+        )
+        return
+
+    # ---- Retseptlar ----
+    if _btn(text, "Retseptlar"):
+        send(
+            chat_id,
+            "🍳 Retseptlar mini-app'da!\n\n"
+            "O'zbek taomlari va xalqaro retseptlar — barchasi bitta "
+            "joyda. Open App ni bosing 👇",
+            inline=OPEN_APP_INLINE,
+        )
+        return
+
+    # ---- Qo'llab-quvvatlash ----
+    if _btn(text, "Qo'llab-quvvatlash"):
+        send(
+            chat_id,
+            "💬 Qo'llab-quvvatlash\n\n"
+            "Savol va murojaatlaringizni shu yerga yozing — "
+            "tez javob beramiz! 😊",
+        )
+        return
+
+    # ---- /help va eski tugmalar ----
+    if text.startswith("/help") or _btn(text, "ℹ️ Yordam"):
+        send(
+            chat_id,
+            "Buyruqlar:\n"
+            "/start — botni boshlash\n"
+            "/help — bu yordam\n\n"
+            "Menyu tugmalari: Boshlash, Mafia, Retseptlar, "
+            "Qo'llab-quvvatlash",
+            menu=True,
+        )
+        return
+    if _btn(text, "🏠 Menyu"):
+        send(chat_id, "👇 Menyu:", menu=True)
+        return
+
+    send(chat_id, "Buyruqni bilmadim. /start yoki /help yozing.")
 
 
 def _reply(start_response, status: str, body: bytes) -> list:
