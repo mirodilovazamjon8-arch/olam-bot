@@ -25,7 +25,7 @@ ICON_SUPPORT = "6007938409857815902"  # 🎧
 OPEN_APP_INLINE = [
     [
         {
-            "text": "🚀 Open App",
+            "text": "🚀 Boshlash",
             "web_app": {"url": OPEN_APP_URL},
             "style": "success",
         }
@@ -42,6 +42,7 @@ def _menu(icon: bool) -> dict:
                     "text": "Boshlash",
                     "style": "success",
                     "icon_custom_emoji_id": ICON_START,
+                    "web_app": {"url": OPEN_APP_URL},
                 }
             ],
             [
@@ -66,7 +67,13 @@ def _menu(icon: bool) -> dict:
         ]
     else:
         rows = [
-            [{"text": "🚀 Boshlash", "style": "success"}],
+            [
+                {
+                    "text": "🚀 Boshlash",
+                    "style": "success",
+                    "web_app": {"url": OPEN_APP_URL},
+                }
+            ],
             [
                 {"text": "🎭 Mafia", "style": "success"},
                 {"text": "🍳 Retseptlar", "style": "success"},
@@ -141,7 +148,7 @@ def handle(update: dict) -> None:
             "ONE SUPER APP'ga xush kelibsiz!\n\n"
             "🚀 O'yinlar, mazali retseptlar va foydali imkoniyatlar "
             "sizni kutmoqda.\n\n"
-            "boshlash uchun Open App ni bosing",
+            "boshlash uchun Boshlash tugmasini bosing",
             inline=OPEN_APP_INLINE,
         )
         send(
@@ -167,7 +174,7 @@ def handle(update: dict) -> None:
             chat_id,
             "🍳 Retseptlar mini-app'da!\n\n"
             "O'zbek taomlari va xalqaro retseptlar — barchasi bitta "
-            "joyda. Open App ni bosing 👇",
+            "joyda. Boshlash tugmasini bosing 👇",
             inline=OPEN_APP_INLINE,
         )
         return
