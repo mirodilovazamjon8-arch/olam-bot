@@ -1,10 +1,7 @@
-"""@onesuperapp bot — Vercel serverless webhook.
-
-Ikki chaqirish formatini ham qo'llaydi:
-- WSGI: handler(environ, start_response) — Vercel'ning asosiy rejimi
-- Legacy: handler(request) — dict response
+"""@onesuperapp bot — Vercel serverless webhook (WSGI).
 
 GET — sog'liq (health), POST — Telegram update qayta ishlash.
+Faqat stdlib — kutubxona shart emas.
 """
 
 import json
@@ -73,74 +70,43 @@ def handle(update: dict) -> None:
         send(chat_id, "Buyruqni bilmadim. /start yoki /help yozing.")
 
 
-def _health_json() -> str:
-    return json.dumps(
-        {"status": "ok", "service": "onesuperapp-bot", "token_set": bool(TOKEN)}
+def _reply(start_response, status: str, body: bytes) -> list:
+    start_response(
+        status,
+        [
+            ("Content-Type", "application/json"),
+            ("Content-Length", str(len(body))),
+        ],
     )
+    return [body]
 
 
-def _process_body(raw: bytes) -> None:
-    try:
-        text = (raw or b"").decode("utf-8", "replace").strip()
-        update = json.loads(text) if text else {}
-        if update:
-            handle(update)
-    except Exception:
-        pass  # har doim 200 qaytarish — Telegram qayta yubormasin
-
-
-def _legacy(request):
-    method = (getattr(request, "method", "GET") or "GET").upper()
-    if method == "GET":
-        return {
-            "statusCode": 200,
-            "headers": {"Content-Type": "application/json"},
-            "body": _health_json(),
-        }
-    if method != "POST":
-        return {"statusCode": 405, "body": "method not allowed"}
-    body = getattr(request, "body", None)
-    if isinstance(body, str):
-        body = body.encode("utf-8")
-    _process_body(body or b"")
-    return {
-        "statusCode": 200,
-        "headers": {"Content-Type": "application/json"},
-        "body": json.dumps({"ok": True}),
-    }
-
-
-def _wsgi(environ, start_response):
+def app(environ, start_response):
+    """WSGI ilova — Vercel Python runtime shuni yuklaydi."""
     method = (environ.get("REQUEST_METHOD") or "GET").upper()
+
     if method == "GET":
-        body = _health_json().encode("utf-8")
-        start_response(
-            "200 OK",
-            [("Content-Type", "application/json"), ("Content-Length", str(len(body)))],
-        )
-        return [body]
+        body = json.dumps(
+            {"status": "ok", "service": "onesuperapp-bot", "token_set": bool(TOKEN)}
+        ).encode("utf-8")
+        return _reply(start_response, "200 OK", body)
+
     if method != "POST":
-        start_response("405 Method Not Allowed", [("Content-Type", "text/plain")])
-        return [b"method not allowed"]
+        return _reply(start_response, "405 Method Not Allowed", b"method not allowed")
+
     try:
         length = int(environ.get("CONTENT_LENGTH") or 0)
     except (TypeError, ValueError):
         length = 0
     stream = environ.get("wsgi.input")
-    raw = b""
-    if stream is not None and length > 0:
-        raw = stream.read(length)
-    _process_body(raw)
-    body = json.dumps({"ok": True}).encode("utf-8")
-    start_response(
-        "200 OK",
-        [("Content-Type", "application/json"), ("Content-Length", str(len(body)))],
-    )
-    return [body]
+    raw = stream.read(length) if (stream is not None and length > 0) else b""
 
+    try:
+        text = raw.decode("utf-8", "replace").strip()
+        update = json.loads(text) if text else {}
+        if update:
+            handle(update)
+    except Exception:
+        pass  # har doim 200 — Telegram qayta yubormasin
 
-def handler(*args, **kwargs):
-    """Polymorphic: WSGI (environ, start_response) yoki legacy (request)."""
-    if len(args) >= 2 and callable(args[1]):
-        return _wsgi(args[0], args[1])
-    return _legacy(args[0] if args else None)
+    return _reply(start_response, "200 OK", b'{"ok": true}')
