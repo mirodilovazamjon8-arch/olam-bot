@@ -62,7 +62,7 @@ def _menu(icon: bool) -> dict:
             ],
             [
                 {
-                    "text": "Mafia",
+                    "text": "Guruhda mafia",
                     "style": "success",
                     "icon_custom_emoji_id": ICON_MAFIA,
                 },
@@ -90,7 +90,7 @@ def _menu(icon: bool) -> dict:
                 }
             ],
             [
-                {"text": "🎭 Mafia", "style": "success"},
+                {"text": "🎭 Guruhda mafia", "style": "success"},
                 {"text": "🍳 Retseptlar", "style": "success"},
             ],
             [{"text": "🎧 Qo'llab-quvvatlash", "style": "success"}],
@@ -1029,9 +1029,23 @@ def handle(update: dict) -> None:
         )
         return
 
-    # ---- Mafia ----
-    if _btn(text, "Mafia"):
-        send(chat_id, "👥 " + GROUP_MAFIA_HELP)
+    # ---- Guruhda mafia (eski "Mafia" tugmasi ham ishlaydi) ----
+    if _btn(text, "Mafia") or _btn(text, "Guruhda mafia") or _btn(text, "🎭 Guruhda mafia"):
+        send(
+            chat_id,
+            "👥 GURUHDA MAFIA\n\n"
+            "Botni guruhga qo'shing va /mafia deb yozing — "
+            "o'yin guruhda boshlanadi.\n\n"
+            "Quyidagi tugma bilan to'g'ridan-to'g'ri guruhga qo'shing 👇",
+            inline=[
+                [
+                    {
+                        "text": "➕ Guruhga qo'shish",
+                        "url": "https://t.me/onesuperapp?startgroup=true",
+                    }
+                ]
+            ],
+        )
         return
 
     # ---- Retseptlar ----
