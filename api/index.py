@@ -1,7 +1,10 @@
-"""@onesuperapp bot — Vercel serverless webhook (faqat stdlib, kutubxona shart emas).
+"""@onesuperapp bot — Vercel serverless webhook.
 
-Telegram -> POST /webhook -> update -> sendMessage javob.
-GET /webhook — sog'liq (health) tekshiruvi.
+Ikki chaqirish formatini ham qo'llaydi:
+- WSGI: handler(environ, start_response) — Vercel'ning asosiy rejimi
+- Legacy: handler(request) — dict response
+
+GET — sog'liq (health), POST — Telegram update qayta ishlash.
 """
 
 import json
@@ -36,7 +39,6 @@ def send(chat_id, text: str, with_keyboard: bool = False) -> None:
     try:
         _api("sendMessage", payload)
     except Exception:
-        # Javob yuborilsa ham webhook doim 200 qaytaradi (Telegram retry qilmasin)
         pass
 
 
@@ -71,46 +73,74 @@ def handle(update: dict) -> None:
         send(chat_id, "Buyruqni bilmadim. /start yoki /help yozing.")
 
 
-def _json_body(request) -> dict:
-    body = getattr(request, "body", None)
-    if body is None:
-        return {}
-    if isinstance(body, (bytes, bytearray)):
-        body = bytes(body).decode("utf-8", "replace")
-    body = str(body).strip()
-    if not body:
-        return {}
-    return json.loads(body)
+def _health_json() -> str:
+    return json.dumps(
+        {"status": "ok", "service": "onesuperapp-bot", "token_set": bool(TOKEN)}
+    )
 
 
-def handler(request):
-    method = (getattr(request, "method", "GET") or "GET").upper()
-
-    if method == "GET":
-        return {
-            "statusCode": 200,
-            "headers": {"Content-Type": "application/json"},
-            "body": json.dumps(
-                {
-                    "status": "ok",
-                    "service": "onesuperapp-bot",
-                    "token_set": bool(TOKEN),
-                }
-            ),
-        }
-
-    if method != "POST":
-        return {"statusCode": 405, "body": "method not allowed"}
-
+def _process_body(raw: bytes) -> None:
     try:
-        update = _json_body(request)
+        text = (raw or b"").decode("utf-8", "replace").strip()
+        update = json.loads(text) if text else {}
         if update:
             handle(update)
     except Exception:
         pass  # har doim 200 qaytarish — Telegram qayta yubormasin
 
+
+def _legacy(request):
+    method = (getattr(request, "method", "GET") or "GET").upper()
+    if method == "GET":
+        return {
+            "statusCode": 200,
+            "headers": {"Content-Type": "application/json"},
+            "body": _health_json(),
+        }
+    if method != "POST":
+        return {"statusCode": 405, "body": "method not allowed"}
+    body = getattr(request, "body", None)
+    if isinstance(body, str):
+        body = body.encode("utf-8")
+    _process_body(body or b"")
     return {
         "statusCode": 200,
         "headers": {"Content-Type": "application/json"},
         "body": json.dumps({"ok": True}),
     }
+
+
+def _wsgi(environ, start_response):
+    method = (environ.get("REQUEST_METHOD") or "GET").upper()
+    if method == "GET":
+        body = _health_json().encode("utf-8")
+        start_response(
+            "200 OK",
+            [("Content-Type", "application/json"), ("Content-Length", str(len(body)))],
+        )
+        return [body]
+    if method != "POST":
+        start_response("405 Method Not Allowed", [("Content-Type", "text/plain")])
+        return [b"method not allowed"]
+    try:
+        length = int(environ.get("CONTENT_LENGTH") or 0)
+    except (TypeError, ValueError):
+        length = 0
+    stream = environ.get("wsgi.input")
+    raw = b""
+    if stream is not None and length > 0:
+        raw = stream.read(length)
+    _process_body(raw)
+    body = json.dumps({"ok": True}).encode("utf-8")
+    start_response(
+        "200 OK",
+        [("Content-Type", "application/json"), ("Content-Length", str(len(body)))],
+    )
+    return [body]
+
+
+def handler(*args, **kwargs):
+    """Polymorphic: WSGI (environ, start_response) yoki legacy (request)."""
+    if len(args) >= 2 and callable(args[1]):
+        return _wsgi(args[0], args[1])
+    return _legacy(args[0] if args else None)
