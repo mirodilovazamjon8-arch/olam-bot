@@ -1,2 +1,11 @@
+[project]
+name = "olam-bot"
+version = "1.0.0"
+description = "ONE SUPER APP — Telegram bot (webhook, WSGI)"
+requires-python = ">=3.10"
+dependencies = [
+    "aiogram>=3.13,<4",
+]
+
 [tool.vercel]
 entrypoint = "api.index:app"
