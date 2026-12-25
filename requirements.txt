@@ -1,1 +1,1 @@
-# Webhook bot faqat stdlib'dan foydalanadi — kutubxona shart emas.
+aiogram>=3.13,<4
