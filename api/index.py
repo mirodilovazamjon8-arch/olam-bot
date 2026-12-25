@@ -190,6 +190,65 @@ def _feed(update: dict) -> None:
         log.exception("mafia feed failed")
 
 
+async def _diag_async() -> dict:
+    """Feed pipeline'ini qadam-baqadam sinaydi (yuborishlarsiz)."""
+    from .modules.mafia import handlers as mh
+
+    r: dict = {}
+    try:
+        import aiogram
+        r["aiogram"] = aiogram.__version__
+    except Exception as e:
+        r["aiogram"] = f"ERR {type(e).__name__}: {e}"
+        return r
+    try:
+        from aiogram import Bot
+        from aiogram.types import Update
+
+        bot = Bot(mh.TOKEN)
+        r["bot"] = "OK"
+    except Exception as e:
+        r["bot"] = f"{type(e).__name__}: {e}"
+        return r
+    try:
+        u = Update.model_validate({
+            "update_id": 1,
+            "message": {
+                "message_id": 1, "date": 1,
+                "chat": {"id": 1, "type": "private"},
+                "from": {"id": 1, "is_bot": False, "first_name": "D"},
+                "text": "/diag_nonexistent",
+            },
+        })
+        r["validate"] = "OK"
+    except Exception as e:
+        r["validate"] = f"{type(e).__name__}: {e}"
+        await bot.session.close()
+        return r
+    try:
+        await bot.set_my_commands(mh._commands())
+        r["commands"] = "OK"
+    except Exception as e:
+        r["commands"] = f"{type(e).__name__}: {e}"
+    try:
+        dp = mh._dispatcher()
+        r["dispatcher"] = "OK"
+    except Exception as e:
+        r["dispatcher"] = f"{type(e).__name__}: {e}"
+        await bot.session.close()
+        return r
+    try:
+        await dp.feed_update(bot, u)
+        r["feed"] = "OK"
+    except Exception as e:
+        r["feed"] = f"{type(e).__name__}: {e}"
+    try:
+        await bot.session.close()
+    except Exception:
+        pass
+    return r
+
+
 def tick() -> dict:
     """Vaqt bo'yicha ilgari surish — har yangilanishda va /tick da chaqiriladi."""
     try:
@@ -339,6 +398,13 @@ def app(environ, start_response):
     if method == "GET":
         if path == "/tick":
             body = json.dumps(tick()).encode("utf-8")
+            return _reply(start_response, "200 OK", body)
+        if path == "/diag":
+            try:
+                res = asyncio.run(_diag_async())
+            except Exception as e:
+                res = {"fatal": f"{type(e).__name__}: {e}"}
+            body = json.dumps(res).encode("utf-8")
             return _reply(start_response, "200 OK", body)
         body = json.dumps(
             {"status": "ok", "service": "onesuperapp-bot", "token_set": bool(TOKEN)}

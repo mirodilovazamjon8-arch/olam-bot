@@ -624,6 +624,21 @@ def _commands() -> list[BotCommand]:
     return [BotCommand(command=c, description=d) for c, d in pairs]
 
 
+_DP: Dispatcher | None = None
+
+
+def _dispatcher() -> Dispatcher:
+    """Dispatcher BIR marta quriladi (router qayta biriktirib bo'lmaydi)."""
+    global _DP
+    if _DP is None:
+        from .callbacks import router as cb_router  # chaqirish paytida — tsiklsiz
+        dp = Dispatcher()
+        dp.include_router(router)
+        dp.include_router(cb_router)
+        _DP = dp
+    return _DP
+
+
 async def feed_update(update: dict) -> None:
     """index.py dan: bitta yangilanishni aiogram orqali o'tkazadi."""
     if not TOKEN:
@@ -637,10 +652,7 @@ async def feed_update(update: dict) -> None:
                 _CMD_DONE = True
             except Exception as ex:
                 log.warning("set_my_commands: %s", ex)
-        dp = Dispatcher()
-        dp.include_router(router)
-        from .callbacks import router as cb_router  # tsiklsiz — chaqirish paytida
-        dp.include_router(cb_router)
+        dp = _dispatcher()
         await dp.feed_update(bot, Update.model_validate(update))
     finally:
         try:
