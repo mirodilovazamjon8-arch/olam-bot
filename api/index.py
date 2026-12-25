@@ -16,6 +16,7 @@ import time
 import urllib.error
 import urllib.request
 
+from . import subscription
 from .config import (
     MAFIA_COMMANDS,
     is_menu_text,
@@ -171,6 +172,20 @@ def send(
             continue
 
 
+def welcome(chat_id, first: str = "do'st") -> None:
+    """Xush kelibsiz xabari + ilova tugmasi + rangli menyu."""
+    send(
+        chat_id,
+        f"Assalomu alaykum, {first}! 👋\n\n"
+        "ONE SUPER APP'ga xush kelibsiz! 🚀\n\n"
+        "O'yinlar, mazali retseptlar va foydali imkoniyatlar "
+        "sizni kutmoqda.\n\n"
+        "Boshlash uchun Boshlash tugmasini bosing",
+        inline=OPEN_APP_INLINE,
+    )
+    send(chat_id, "👇 Quyidagi menyu orqali tanlang:", menu=True)
+
+
 def _btn(text: str, label: str) -> bool:
     """Tugma matnini tekshiradi (ikonkali va oddiy variantlarda)."""
     t = text.strip()
@@ -282,7 +297,18 @@ def handle(update: dict) -> None:
     # ---- Callback: ONE MAFIA tugmalari → aiogram ----
     cb = update.get("callback_query")
     if cb:
-        if str(cb.get("data") or "").startswith("mf:"):
+        data = str(cb.get("data") or "")
+        if data == subscription.CHECK_CB:
+            # ✅ Tekshirish — obuna bo'lgach shu yerda ochiladi
+            subscription.answer_callback(cb)
+            ok, _ = subscription.check_member((cb.get("from") or {}).get("id"))
+            if ok:
+                chat_id = ((cb.get("message") or {}).get("chat") or {}).get("id")
+                first = (cb.get("from") or {}).get("first_name") or "do'st"
+                if chat_id:
+                    welcome(chat_id, first)
+            return
+        if data.startswith("mf:"):
             _feed(update)
         return
 
@@ -294,6 +320,14 @@ def handle(update: dict) -> None:
     if not chat_id or not text:
         return
     first = (msg.get("from") or {}).get("first_name") or "do'st"
+    uid = (msg.get("from") or {}).get("id")
+
+    # ---- Majburiy obuna (@Oneapp_news) — faqat shaxsiy chatda ----
+    if ctype == "private":
+        ok, why = subscription.check_member(uid)
+        if not ok:
+            subscription.send_gate(chat_id, first)
+            return
 
     # ---- Mafiyaga tegishli buyruq → aiogram (/start va /help emas) ----
     if mafia_command(text):
@@ -318,16 +352,7 @@ def handle(update: dict) -> None:
 
     # ---- /start va "Boshlash" ----
     if text.startswith("/start") or _btn(text, "Boshlash"):
-        send(
-            chat_id,
-            f"Assalomu alaykum, {first}! 👋\n\n"
-            "ONE SUPER APP'ga xush kelibsiz! 🚀\n\n"
-            "O'yinlar, mazali retseptlar va foydali imkoniyatlar "
-            "sizni kutmoqda.\n\n"
-            "Boshlash uchun Boshlash tugmasini bosing",
-            inline=OPEN_APP_INLINE,
-        )
-        send(chat_id, "👇 Quyidagi menyu orqali tanlang:", menu=True)
+        welcome(chat_id, first)
         return
 
     # ---- Retseptlar ----
@@ -399,6 +424,9 @@ def app(environ, start_response):
         if path == "/tick":
             body = json.dumps(tick()).encode("utf-8")
             return _reply(start_response, "200 OK", body)
+        if path == "/sub":
+            body = json.dumps(subscription.info(), ensure_ascii=False).encode("utf-8")
+            return _reply(start_response, "200 OK", body)
         if path == "/diag":
             try:
                 res = asyncio.run(_diag_async())
@@ -407,7 +435,13 @@ def app(environ, start_response):
             body = json.dumps(res).encode("utf-8")
             return _reply(start_response, "200 OK", body)
         body = json.dumps(
-            {"status": "ok", "service": "onesuperapp-bot", "token_set": bool(TOKEN)}
+            {
+                "status": "ok",
+                "service": "onesuperapp-bot",
+                "token_set": bool(TOKEN),
+                "sub_channel": subscription.CHANNEL,
+                "sub_bot_admin": subscription.bot_is_admin(),
+            }
         ).encode("utf-8")
         return _reply(start_response, "200 OK", body)
 
