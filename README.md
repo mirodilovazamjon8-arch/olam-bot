@@ -37,23 +37,6 @@ Muhit sozlanmasa xotira rejimida ishlaydi (test uchun).
 Testlar: `python test_guard.py` (60 ta, tarmoqsiz).
 Vaqtga bog'liq ishlar (captcha muddati, rejali xabarlar) `tick()` da — har yangilanishda va `GET /tick` da bajariladi.
 
-## 🎵 Musiqa (`api/modules/music`)
-
-- **Matn** (shaxsiy chatda): qo'shiqchi yoki qo'shiq nomini yozing → bot 5 ta natija
-  topadi, tugmani bossangiz audio keladi.
-  - manbalar: **Deezer** (litsenziyalangan 30 sek preview), **iTunes** (zaxira),
-    **Audius** (bepul to'liq treklar), **Jamendo** (`JAMENDO_ID` bo'lsa — CC to'liq
-    treklar), **Internet Archive** (faqat CC/ochiq litsenziyali to'liq yozuvlar).
-  - har bir natijada **🎧 To'liq versiya (YouTube Music)** havolasi bor.
-  - YouTube'dan yuklab olish (ripping) **qo'shilmagan**: platforma qoidalariga zid
-    va mualliflik huquqi xavfi bor. To'liq musiqa faqat qonuniy manbalardan olinadi.
-- **Ovozli xabar / audio** → qo'shiqni aniqlash («Shazam»).
-  Buning uchun `AUDD_TOKEN` muhit o'zgaruvchisi kerak (audd.io — bepul sinov tokeni).
-  Kalit bo'lmasa bot buni xabar qiladi.
-- Audio Telegram'ga **havola orqali** yuboriladi — Vercel'ning 4.5 MB limiti muammo emas.
-
-Testlar: `python test_music.py` (22 ta, tarmoqsiz — Deezer/Audius/AudD mock).
-
 ## Lokal ishga tushirish
 
 ```bash
