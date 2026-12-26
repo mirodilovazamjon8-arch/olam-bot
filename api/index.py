@@ -347,6 +347,11 @@ def handle(update: dict) -> None:
                 )
         return
 
+    # ---- /gate — egasi darvoza ko'rinishini sinab ko'radi ----
+    if text.startswith("/gate") and uid in subscription.OWNER_IDS:
+        subscription.send_gate(chat_id, first)
+        return
+
     # ---- /start va "Boshlash" ----
     if text.startswith("/start") or _btn(text, "Boshlash"):
         welcome(chat_id, first)
