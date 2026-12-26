@@ -261,6 +261,21 @@ async def _diag_async() -> dict:
     return r
 
 
+def _guard_info() -> dict:
+    """GUARD moduli yuklanganini tekshirish uchun (GET /)."""
+    try:
+        from .modules.guard import store as gstore
+
+        return {
+            "ok": True,
+            "state_repo": gstore._remote_ready(),
+            "features": ["links", "apk", "flood", "repeat", "badwords",
+                         "warn", "mute", "ban", "panel", "log", "stats"],
+        }
+    except Exception as e:
+        return {"ok": False, "error": f"{type(e).__name__}: {e}"}
+
+
 def tick() -> dict:
     """Vaqt bo'yicha ilgari surish — har yangilanishda va /tick da chaqiriladi."""
     try:
@@ -290,6 +305,15 @@ def handle(update: dict) -> None:
         tick()
     except Exception:
         pass
+
+    # ---- GUARD: guruh/kanal himoyasi (spam, warn/mute/ban, panel, jurnal) ----
+    try:
+        from .modules.guard import handlers as guard
+
+        if guard.handle_update(update):
+            return
+    except Exception:
+        log.exception("guard failed")
 
     # ---- Callback: ONE MAFIA tugmalari → aiogram ----
     cb = update.get("callback_query")
@@ -387,6 +411,7 @@ def handle(update: dict) -> None:
             "/help — bu yordam\n"
             "/menu — 🎮 O'yinlar menyusi\n"
             "/mafiya — guruhda ONE MAFIA o'yini\n"
+            "/guard — guruh himoyasi paneli\n"
             "/qoidalar — o'yin qoidalari\n"
             "/reyting — TOP10\n"
             "/profil — shaxsiy statistika\n\n"
@@ -444,6 +469,7 @@ def app(environ, start_response):
                 "sub_channel": subscription.CHANNEL,
                 "sub_bot_admin": subscription.bot_is_admin(),
                 "gate_ui": subscription.ui_preview(),
+                "guard": _guard_info(),
             }
         ).encode("utf-8")
         return _reply(start_response, "200 OK", body)

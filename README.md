@@ -10,6 +10,25 @@ Polling + health endpoint (`/health`) — server uxlamaydigan holda ishlash uchu
 - `🏠 Menyu` — bosh sahifaga qaytish
 - `GET /health` — tashqi ping uchun (UptimeRobot va h.k.)
 
+## 🛡 Guruh va kanallarni boshqarish (`api/modules/guard`)
+
+Bot guruhga **administrator** qilib qo'shilsa ishlaydi
+(*xabarlarni o'chirish* + *a'zolarni cheklash* huquqi bilan).
+
+| Imkoniyat | Buyruq / sozlama |
+|---|---|
+| Reklama, spam, flood, APK va havolalarni avtomatik o'chirish | `/guard` paneli (🔗 havolalar, 📦 fayl, 🌊 flood, 🔁 takror) |
+| Taqiqlangan so'zlar | `/badword add so'z`, `/badword del so'z`, `/badwords` |
+| Ogohlantirish → mute → ban | `/warn`, `/mute [daqiqa]`, `/ban`, `/unmute`, `/unban`, `/warns`, `/resetwarn` |
+| Qoidalar | `/setrules matn`, `/rules` |
+| Jurnal va statistika | `/log`, `/stats` |
+| Xabarni qo'lda o'chirish | `/del` (javob qilib) |
+
+Holat `guard.json` faylida saqlanadi — `GH_TOKEN` + `STATE_REPO` (maxfiy repo).
+Muhit sozlanmasa xotira rejimida ishlaydi (test uchun).
+
+Testlar: `python test_guard.py` (33 ta, tarmoqsiz).
+
 ## Lokal ishga tushirish
 
 ```bash
