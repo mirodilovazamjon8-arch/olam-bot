@@ -73,7 +73,7 @@ print("\n1) Pastki menyu")
 plain = idx._menu(False)["keyboard"]
 labels = [b["text"] for row in plain for b in row]
 check("«👥 Guruhim» bor", any("Guruhim" in t for t in labels), labels)
-check("menyu 5 tugma", len(labels) == 5, labels)
+check("menyu 6 tugma", len(labels) == 6, labels)
 icon = idx._menu(True)["keyboard"]
 ilabels = [b["text"] for row in icon for b in row]
 check("ikonkali menyuda ham «Guruhim»", "Guruhim" in ilabels, ilabels)
