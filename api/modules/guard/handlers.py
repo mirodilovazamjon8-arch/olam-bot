@@ -332,8 +332,11 @@ def my_groups(uid: int) -> list[dict]:
 
 NO_GROUPS = (
     "👥 <b>Guruhlaringiz</b>\n\n"
-    "Hozircha bot qo'shilgan va siz admin bo'lgan guruh yo'q.\n"
-    "Pastdagi tugma bilan qo'shing — keyin shu yerdan boshqarasiz."
+    "Hozircha ro'yxat bo'sh.\n"
+    "1) Pastdagi tugma bilan botni guruhga qo'shing\n"
+    "2) Guruhda bir marta <b>/guard</b> yozing\n\n"
+    "Shundan keyin guruh shu yerda ko'rinadi va sozlamalarini "
+    "shu yerdan boshqarasiz."
 )
 
 
