@@ -8,6 +8,8 @@ Polling + health endpoint (`/health`) — server uxlamaydigan holda ishlash uchu
 - `/start` — salomlashish xabari (ism bilan) + klaviatura
 - `/help` yoki "ℹ️ Yordam" — buyruqlar ro'yxati
 - `🏠 Menyu` — bosh sahifaga qaytish
+- `👥 Guruhim` — shaxsiy chatda: botni guruhga qo'shish kartasi;
+  guruh ichida: shu guruhning himoya holati + statistikasi
 - `GET /health` — tashqi ping uchun (UptimeRobot va h.k.)
 
 ## 🛡 Guruh va kanallarni boshqarish (`api/modules/guard`)

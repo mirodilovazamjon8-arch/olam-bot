@@ -18,6 +18,7 @@ import urllib.request
 
 from . import subscription
 from .config import (
+    ADD_GROUP_URL,
     MAFIA_COMMANDS,
     is_menu_text,
     mafia_command,
@@ -69,6 +70,53 @@ GROUP_MAFIA_HELP = (
 )
 
 
+GROUP_CARD = (
+    "👥 <b>Guruhim</b>\n\n"
+    "Botni guruhingizga qo'shing — guruh o'zi himoyalanadi:\n"
+    "🛡 reklama, spam, APK va havolalar avtomatik o'chadi\n"
+    "🤖 yangi a'zolarga captcha\n"
+    "👋 salomlashuv · 🧹 tozalash · ⏰ rejali xabarlar\n\n"
+    "Qo'shgach guruhda <b>/guard</b> yozing — boshqaruv paneli ochiladi."
+)
+
+GROUP_ADD_INLINE = [
+    [{"text": "➕ Guruhga qo'shish", "url": ADD_GROUP_URL, "style": "success"}]
+]
+
+
+def _group_card(chat: dict) -> str:
+    """Guruh ichida: himoya holati + statistika (ixcham karta)."""
+    try:
+        from .modules.guard import settings as gs
+        from .modules.guard import store as gst
+        from .modules.guard import tg as gtg
+
+        cid = chat.get("id")
+        cfg = gs.get(cid)
+        st = gst.stats(cid)
+        plans = len((gst.chat(cid) or {}).get("schedules") or [])
+        admin_ok = gtg.bot_can_restrict(cid)
+        title = gtg.esc(chat.get("title") or "guruh")
+    except Exception:
+        return GROUP_CARD
+
+    on = lambda v: "✅" if v else "⛔️"      # noqa: E731
+    lines = [
+        f"👥 <b>{title}</b>\n",
+        f"🛡 Himoya: {on(cfg['on'])} · 🔗 Havola: {on(cfg['links'])} · "
+        f"📦 Fayl: {on(cfg['apk'])} · 🌊 Flood: {on(cfg['flood'])}",
+        f"🤖 Captcha: {on(cfg['captcha'])} · 👋 Salom: {on(cfg['welcome_on'])} · "
+        f"⏰ Reja: {plans}",
+        f"📊 O'chirilgan {st.get('delete', 0)} · warn {st.get('warn', 0)} · "
+        f"mute {st.get('mute', 0)} · ban {st.get('ban', 0)}",
+    ]
+    if not admin_ok:
+        lines.append("\n⚠️ Botga <b>admin</b> huquqi kerak: xabarlarni o'chirish "
+                     "+ a'zolarni cheklash.")
+    lines.append("\nBoshqarish: /guard")
+    return "\n".join(lines)
+
+
 def _menu(icon: bool) -> dict:
     """Pastki menyu: Boshlash | 🎮 O'yinlar + Retseptlar | Qo'llab-quvvatlash."""
     if icon:
@@ -95,10 +143,14 @@ def _menu(icon: bool) -> dict:
             ],
             [
                 {
+                    "text": "Guruhim",
+                    "style": "success",
+                },
+                {
                     "text": "Qo'llab-quvvatlash",
                     "style": "success",
                     "icon_custom_emoji_id": ICON_SUPPORT,
-                }
+                },
             ],
         ]
     else:
@@ -114,7 +166,10 @@ def _menu(icon: bool) -> dict:
                 {"text": "🎮 O'yinlar", "style": "success"},
                 {"text": "🍳 Retseptlar", "style": "success"},
             ],
-            [{"text": "🎧 Qo'llab-quvvatlash", "style": "success"}],
+            [
+                {"text": "👥 Guruhim", "style": "success"},
+                {"text": "🎧 Qo'llab-quvvatlash", "style": "success"},
+            ],
         ]
     return {
         "keyboard": rows,
@@ -378,6 +433,9 @@ def handle(update: dict) -> None:
 
     # ---- Guruh: faqat /start va /help (qolganlar jim — spam yo'q) ----
     if ctype in ("group", "supergroup"):
+        if _btn(text, "Guruhim"):
+            send(chat_id, _group_card(chat))
+            return
         if text.startswith("/"):
             base = text.split()[0].split("@")[0]
             if base in ("/start", "/help"):
@@ -390,6 +448,11 @@ def handle(update: dict) -> None:
     # ---- /gate — egasi darvoza ko'rinishini sinab ko'radi ----
     if text.startswith("/gate") and uid in subscription.OWNER_IDS:
         subscription.send_gate(chat_id, first)
+        return
+
+    # ---- 👥 Guruhim (shaxsiy chat) ----
+    if _btn(text, "Guruhim"):
+        send(chat_id, GROUP_CARD, inline=GROUP_ADD_INLINE)
         return
 
     # ---- /start va "Boshlash" ----
@@ -432,7 +495,7 @@ def handle(update: dict) -> None:
             "/reyting — TOP10\n"
             "/profil — shaxsiy statistika\n\n"
             "Menyu tugmalari: Boshlash, O'yinlar, Retseptlar, "
-            "Qo'llab-quvvatlash",
+            "Guruhim, Qo'llab-quvvatlash",
             menu=True,
         )
         return
