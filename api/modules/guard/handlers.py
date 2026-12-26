@@ -13,13 +13,15 @@ import logging
 import time
 
 from ...config import ADMIN_IDS
-from . import detect, settings, store, tg
+from . import captcha, detect, schedule, settings, store, tg, welcome
 
 log = logging.getLogger("onesuperapp.guard")
 
 BOT_COMMANDS = {"/guard", "/warn", "/mute", "/ban", "/unmute", "/unban",
                 "/warns", "/resetwarn", "/badword", "/badwords", "/rules",
-                "/setrules", "/log", "/stats", "/del", "/himoya"}
+                "/setrules", "/log", "/stats", "/del", "/himoya",
+                "/setwelcome", "/setgoodbye", "/captcha",
+                "/rejalash", "/rejalar", "/bekorreja"}
 
 HELP = (
     "🛡 <b>Guruh himoyasi</b>\n\n"
@@ -35,6 +37,14 @@ HELP = (
     "/setrules matn · /rules — qoidalar\n"
     "/del — javob qilingan xabarni o'chirish\n"
     "/log — oxirgi harakatlar · /stats — statistika\n\n"
+    "<b>Captcha va salomlashuv</b>\n"
+    "/captcha on|off — yangi a'zolar tekshiruvi\n"
+    "/setwelcome matn — salom matni ({name}, {chat})\n"
+    "/setgoodbye matn — xayrlashuv matni\n\n"
+    "<b>Rejali xabarlar</b>\n"
+    "/rejalash 2h matn — 2 soatdan keyin\n"
+    "/rejalash har 6h matn — har 6 soatda\n"
+    "/rejalar — ro'yxat · /bekorreja 1 — o'chirish\n\n"
     "<b>Guruh a'zolari</b>\n"
     "/rules — guruh qoidalari\n"
     "/help — yordam"
@@ -207,6 +217,10 @@ TOGGLES = [
     ("flood", "🌊 Flood"),
     ("repeat", "🔁 Takror"),
     ("badwords", "🚫 So'zlar"),
+    ("captcha", "🤖 Captcha"),
+    ("welcome_on", "👋 Salom"),
+    ("goodbye_on", "🚪 Xayr"),
+    ("clean_service", "🧹 Xizmat"),
     ("log", "📝 Jurnal"),
 ]
 
@@ -226,9 +240,9 @@ def _panel_text(chat: dict, cfg: dict) -> str:
             f"{'✅ yoqilgan' if cfg['on'] else '⛔️ o‘chirilgan'} · "
             f"ogohlantirish: {cfg['warn_mute']} → mute, {cfg['warn_ban']} → ban\n")
     body = "\n".join(rows)
-    stl = (f"\n\n📊 Bugun: o'chirilgan {st.get('delete', 0)} · "
-           f"warn {st.get('warn', 0)} · mute {st.get('mute', 0)} · "
-           f"ban {st.get('ban', 0)}") if st else ""
+    stl = (f"\n\n📊 O'chirilgan {st.get('delete', 0)} · warn {st.get('warn', 0)} "
+           f"· mute {st.get('mute', 0)} · ban {st.get('ban', 0)} "
+           f"· captcha {st.get('captcha', 0)}") if st else ""
     return head + "\n" + body + stl
 
 
@@ -258,12 +272,43 @@ def _panel(chat: dict, message_id: int | None = None) -> None:
     tg.send(chat["id"], text, inline=kb)
 
 
+def _captcha_cb(cb: dict) -> None:
+    """cp:<uid>:<idx>:<tok> — a'zo topshiriqni bajardi."""
+    data = str(cb.get("data") or "").split(":")
+    msg = cb.get("message") or {}
+    chat = msg.get("chat") or {}
+    chat_id = chat.get("id")
+    user = cb.get("from") or {}
+    if not chat_id or len(data) != 4:
+        return
+    try:
+        target = int(data[1])
+        idx = int(data[2])
+    except ValueError:
+        return
+    if int(user.get("id") or 0) != target:
+        tg.answer(cb.get("id"), "Bu sizning tekshiruvingiz emas 🙂", alert=True)
+        return
+    ok, why = captcha.press(chat_id, target, idx, data[3])
+    if not ok:
+        tg.answer(cb.get("id"), why, alert=True)
+        return
+    tg.answer(cb.get("id"), "✅ Tasdiqlandi")
+    captcha.solved(chat_id, user)
+    cfg = _cfg(chat_id)
+    if cfg.get("welcome_on"):
+        welcome.greet(chat, user, cfg)
+
+
 def _callback(cb: dict) -> None:
     data = str(cb.get("data") or "")
     msg = cb.get("message") or {}
     chat = msg.get("chat") or {}
     chat_id = chat.get("id")
     uid = (cb.get("from") or {}).get("id")
+    if data.startswith("cp:"):
+        _captcha_cb(cb)
+        return
     if not chat_id or not data.startswith("gd:"):
         return
     if not _is_staff(chat_id, uid):
@@ -416,6 +461,74 @@ def _command(msg: dict, chat: dict, cmd: str, rest: str) -> bool:
                 (", ".join(f"<code>{tg.esc(w)}</code>" for w in lst) if lst else "yo'q"))
         return True
 
+    if cmd in ("/setwelcome", "/setgoodbye"):
+        key = "welcome" if cmd == "/setwelcome" else "goodbye"
+        if not rest:
+            _notice(chat_id, "Misol: <code>/setwelcome 👋 {name}, xush kelibsiz!</code>")
+            return True
+        settings.set_many(chat_id, **{key: rest[:600]})
+        _notice(chat_id, "✅ Matn saqlandi. Sinash: " +
+                ("/captcha test" if key == "welcome" else "/captcha test"))
+        return True
+
+    if cmd == "/captcha":
+        arg = rest.lower()
+        if arg in ("off", "o'chir", "ochir"):
+            settings.set_many(chat_id, captcha=False)
+            _notice(chat_id, "⛔️ Captcha o'chirildi — yangi a'zolar darhol yoza oladi.")
+        elif arg in ("on", "yoq"):
+            settings.set_many(chat_id, captcha=True)
+            _notice(chat_id, f"✅ Captcha yoqildi ({_cfg(chat_id)['captcha_secs']} sekund).")
+        elif arg == "test":
+            _notice(chat_id, "🤖 Test: " + welcome.render(
+                _cfg(chat_id).get("welcome") or welcome.DEFAULT_WELCOME,
+                chat, user))
+        else:
+            cfg = _cfg(chat_id)
+            _notice(chat_id,
+                    f"🤖 Captcha: {'✅ yoqilgan' if cfg['captcha'] else '⛔️ o‘chirilgan'}"
+                    f" · {cfg['captcha_secs']} sekund\n"
+                    "Yoqish: <code>/captcha on</code> · O'chirish: <code>/captcha off</code>")
+        return True
+
+    if cmd == "/rejalash":
+        parsed, body = schedule.parse(rest)
+        if not parsed:
+            _notice(chat_id,
+                    "Misol:\n<code>/rejalash 30m Eslatma matni</code>\n"
+                    "<code>/rejalash 2h Reklama</code>\n"
+                    "<code>/rejalash har 6h Har 6 soatda</code>")
+            return True
+        (secs, repeat), body = parsed, body
+        if not body:
+            _notice(chat_id, "❗️ Matn yozilmadi. Misol: <code>/rejalash 2h Salom</code>")
+            return True
+        item = schedule.add(chat_id, body, secs, repeat, by=uid)
+        if not item:
+            _notice(chat_id, "⚠️ Reja qo'shilmadi (chegara: 20 ta).")
+            return True
+        store.record(chat_id, "schedule", uid, body[:40], stat=False)
+        _notice(chat_id, "⏰ Reja qo'shildi:\n" + schedule.fmt(item))
+        return True
+
+    if cmd == "/rejalar":
+        rows = schedule.items(chat_id)
+        if not rows:
+            _notice(chat_id, "⏰ Rejali xabar yo'q. Qo'shish: <code>/rejalash 2h matn</code>")
+            return True
+        _notice(chat_id, "⏰ <b>Rejali xabarlar</b>\n" + "\n".join(schedule.fmt(x) for x in rows)
+                + "\n\nO'chirish: <code>/bekorreja 1</code>")
+        return True
+
+    if cmd == "/bekorreja":
+        try:
+            sid = int(_clean_reason(rest) or rest.strip() or 0)
+        except ValueError:
+            sid = 0
+        ok = schedule.remove(chat_id, sid) if sid else False
+        _notice(chat_id, "✅ O'chirildi." if ok else "⚠️ Bunday reja topilmadi.")
+        return True
+
     if cmd == "/setrules":
         settings.set_many(chat_id, rules=rest[:1500] or None)
         _notice(chat_id, "📜 Qoidalar saqlandi. Ko'rish: /rules")
@@ -462,14 +575,101 @@ def _command(msg: dict, chat: dict, cmd: str, rest: str) -> bool:
 
 
 # =========================================================================
+# Kirdi / chiqdi
+# =========================================================================
+def _on_service(msg: dict, chat: dict, cfg: dict, kind: str) -> None:
+    chat_id = chat.get("id")
+    if cfg.get("clean_service"):
+        tg.delete(chat_id, msg["message_id"])
+
+    if kind == "leave":
+        user = msg.get("left_chat_member") or {}
+        if user.get("id"):
+            store.record(chat_id, "leave", user["id"], "", stat=False)
+            if cfg.get("goodbye_on") and not user.get("is_bot"):
+                welcome.bye(chat, user, cfg)
+        return
+
+    members = [u for u in (msg.get("new_chat_members") or []) if not u.get("is_bot")]
+    if not members:
+        return
+    for user in members:
+        _arrived(chat, user, cfg)
+
+
+def _arrived(chat: dict, user: dict, cfg: dict) -> None:
+    """Yangi a'zo: captcha yoki salomlashuv."""
+    chat_id = chat.get("id")
+    uid = user.get("id")
+    if not uid:
+        return
+    store.record(chat_id, "join", uid, "", stat=False)
+    if tg.is_admin(chat_id, uid):
+        return
+    if cfg.get("captcha"):
+        if captcha.start(chat, user, cfg):
+            return
+    if cfg.get("welcome_on"):
+        welcome.greet(chat, user, cfg)
+
+
+def _on_chat_member(cm: dict) -> None:
+    """chat_member: left/kicked → member bo'lsa, yangi a'zo sifatida qaraymiz."""
+    chat = cm.get("chat") or {}
+    if chat.get("type") not in ("group", "supergroup"):
+        return
+    old = (cm.get("old_chat_member") or {}).get("status")
+    new = (cm.get("new_chat_member") or {}).get("status")
+    user = cm.get("new_chat_member", {}).get("user") or {}
+    if new in ("member", "restricted") and old in ("left", "kicked"):
+        _arrived(chat, user, _cfg(chat.get("id")))
+    elif new in ("left", "kicked") and old in ("member", "restricted"):
+        store.record(chat.get("id"), "leave", user.get("id"), "", stat=False)
+
+
+# =========================================================================
+# Tick — captcha muddati va rejali xabarlar
+# =========================================================================
+_last_tick = {"t": 0.0}
+
+
+def tick(force: bool = False) -> dict:
+    """Vaqtga bog'liq ishlar: captcha expire + rejali xabarlar.
+
+    Har yangilanishda chaqiriladi, lekin 15 sekundda bir martadan ko'p emas
+    (GitHub API'ni behuda ishlatmaslik uchun). /tick → force=True.
+    """
+    now = time.time()
+    if not force and now - _last_tick["t"] < 15:
+        return {"skipped": True}
+    _last_tick["t"] = now
+    res = {"captcha": 0, "scheduled": 0}
+    try:
+        res["captcha"] = captcha.expire()
+    except Exception:
+        log.exception("captcha tick failed")
+    try:
+        res["scheduled"] = schedule.run_due()
+    except Exception:
+        log.exception("schedule tick failed")
+    return res
+
+
+# =========================================================================
 # Kirish nuqtasi
 # =========================================================================
 def handle_update(update: dict) -> bool:
     """Guruh/kanal yangilanishlarini qayta ishlaydi. True — o'zi yutib yubordi."""
     try:
         cb = update.get("callback_query")
-        if cb and str(cb.get("data") or "").startswith("gd:"):
+        if cb and str(cb.get("data") or "").startswith(("gd:", "cp:")):
             _callback(cb)
+            return True
+
+        # --- a'zo qo'shildi/chiqdi (chat_member yangilanishi) ---
+        cm = update.get("chat_member") or update.get("my_chat_member")
+        if cm:
+            _on_chat_member(cm)
             return True
 
         msg = None
@@ -501,13 +701,10 @@ def handle_update(update: dict) -> bool:
         if not cfg["on"]:
             return False
 
-        # xizmat xabarlari (kirdi/chiqdi) — 3-bosqichda to'liq ishlaydi
+        # xizmat xabarlari: kirdi / chiqdi
         kind = detect.service_kind(msg)
-        if kind and cfg.get("clean_service") and kind in ("join", "leave"):
-            uid = (msg.get("new_chat_members") or [msg.get("left_chat_member")] or
-                   [{}])[0].get("id")
-            if not uid or not tg.is_admin(chat_id, uid):
-                tg.delete(chat_id, msg["message_id"])
+        if kind in ("join", "leave"):
+            _on_service(msg, chat, cfg, kind)
             return False
 
         # adminlar tekshirilmaydi (kanal postlarida 'from' bo'lmaydi)

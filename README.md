@@ -20,6 +20,10 @@ Bot guruhga **administrator** qilib qo'shilsa ishlaydi
 | Reklama, spam, flood, APK va havolalarni avtomatik o'chirish | `/guard` paneli (🔗 havolalar, 📦 fayl, 🌊 flood, 🔁 takror) |
 | Taqiqlangan so'zlar | `/badword add so'z`, `/badword del so'z`, `/badwords` |
 | Ogohlantirish → mute → ban | `/warn`, `/mute [daqiqa]`, `/ban`, `/unmute`, `/unban`, `/warns`, `/resetwarn` |
+| 🤖 Captcha (botlardan himoya) | avtomatik; `/captcha on|off`, `/captcha test` |
+| 👋 Salomlashuv / xayrlashuv | `/setwelcome matn`, `/setgoodbye matn` (`{name}`, `{chat}`) |
+| 🧹 Kirdi-chiqdi xabarlarini tozalash | panelda "🧹 Xizmat" |
+| ⏰ Rejali xabarlar | `/rejalash 2h matn`, `/rejalash har 6h matn`, `/rejalar`, `/bekorreja 1` |
 | Qoidalar | `/setrules matn`, `/rules` |
 | Jurnal va statistika | `/log`, `/stats` |
 | Xabarni qo'lda o'chirish | `/del` (javob qilib) |
@@ -27,7 +31,8 @@ Bot guruhga **administrator** qilib qo'shilsa ishlaydi
 Holat `guard.json` faylida saqlanadi — `GH_TOKEN` + `STATE_REPO` (maxfiy repo).
 Muhit sozlanmasa xotira rejimida ishlaydi (test uchun).
 
-Testlar: `python test_guard.py` (33 ta, tarmoqsiz).
+Testlar: `python test_guard.py` (60 ta, tarmoqsiz).
+Vaqtga bog'liq ishlar (captcha muddati, rejali xabarlar) `tick()` da — har yangilanishda va `GET /tick` da bajariladi.
 
 ## Lokal ishga tushirish
 

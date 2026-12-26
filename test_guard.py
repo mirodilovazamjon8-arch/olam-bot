@@ -10,7 +10,17 @@ os.environ.pop("GH_TOKEN", None)      # xotira rejimi
 os.environ.pop("STATE_REPO", None)
 os.environ.setdefault("TELEGRAM_TOKEN", "")
 
-from api.modules.guard import detect, handlers, settings, store, tg  # noqa: E402
+from api.modules.guard import (captcha as guard_captcha,  # noqa: E402
+                               detect, handlers, schedule as guard_schedule,
+                               settings, store, tg)  # noqa: E402
+
+
+def handlers_captcha_expire():
+    return guard_captcha.expire(now=__import__("time").time() + 999)
+
+
+def handlers_schedule():
+    return guard_schedule
 
 ADMIN = 11
 MEMBER = 22
@@ -270,6 +280,125 @@ check("/log ko'rsatdi", "Oxirgi harakatlar" in sent_text(), sent_text()[:60])
 reset()
 handlers.handle_update(msg("/stats", user=ADMIN))
 check("/stats ishladi", "Statistika" in sent_text() or "ma'lumot yo'q" in sent_text())
+
+# =========================================================================
+print("\n10) Captcha — yangi a'zo")
+reset()
+handlers.handle_update(msg("", new_chat_members=[
+    {"id": 777, "is_bot": False, "first_name": "Yangi"}], mid=1000))
+check("mute qilindi", len(api_calls("restrictChatMember")) == 1,
+      api_calls("restrictChatMember")[:1])
+check("tugmali captcha yuborildi",
+      any("cp:" in str(c[1].get("reply_markup", ""))
+          for c in api_calls("sendMessage")))
+check("xizmat xabari o'chirildi", len(api_calls("deleteMessage")) == 1)
+pend = (store.chat(CHAT) or {}).get("pending") or {}
+check("pending saqlandi", "777" in pend, pend)
+
+ans = pend["777"]["ans"]
+tok = pend["777"]["tok"]
+cap_chat = {"id": CHAT, "type": "supergroup", "title": "Test guruh"}
+
+# noto'g'ri tugma
+wrong = (ans + 1) % 3
+reset(hard=False)
+handlers.handle_update({"update_id": 11, "callback_query": {
+    "id": "c0", "data": f"cp:777:{wrong}:{tok}",
+    "from": {"id": 777, "is_bot": False, "first_name": "Yangi"},
+    "message": {"message_id": 1001, "chat": cap_chat}}})
+check("noto'g'ri javob: mute qolmadi (unmute yo'q)",
+      not api_calls("restrictChatMember"))
+check("noto'g'ri javob: ogohlantirish",
+      any("Noto'g'ri" in str(c[1].get("text", ""))
+          for c in api_calls("answerCallbackQuery")))
+
+# to'g'ri tugma
+reset(hard=False)
+handlers.handle_update({"update_id": 12, "callback_query": {
+    "id": "c1", "data": f"cp:777:{ans}:{tok}",
+    "from": {"id": 777, "is_bot": False, "first_name": "Yangi"},
+    "message": {"message_id": 1001, "chat": cap_chat}}})
+rc = api_calls("restrictChatMember")
+check("to'g'ri javob: mute olindi",
+      bool(rc) and rc[0][1]["permissions"].get("can_send_messages") is True)
+check("captcha xabari o'chirildi", len(api_calls("deleteMessage")) >= 1)
+check("pending bo'shatildi", "777" not in ((store.chat(CHAT) or {}).get("pending") or {}))
+check("salomlashuv yuborildi", "xush kelibsiz" in sent_text().lower(), sent_text()[:80])
+
+print("\n11) Captcha muddati tugasa — chiqarish")
+reset()
+handlers.handle_update(msg("", new_chat_members=[
+    {"id": 888, "is_bot": False, "first_name": "Bot"}], mid=1002))
+check("888 uchun captcha", "888" in ((store.chat(CHAT) or {}).get("pending") or {}))
+reset(hard=False)
+kicked = handlers_captcha_expire()
+check("muddat tugadi → ban+unban",
+      len(api_calls("banChatMember")) == 1 and len(api_calls("unbanChatMember")) == 1)
+check("expire 1 ta", kicked == 1, kicked)
+check("pending tozalandi", not ((store.chat(CHAT) or {}).get("pending") or {}))
+
+print("\n12) Salomlashuv / xayrlashuv matni")
+reset()
+state["member_status"][ADMIN] = "administrator"
+handlers.handle_update(msg("/setwelcome 👋 {name}, {chat} ga xush kelibsiz!", user=ADMIN))
+check("welcome saqlandi", "xush kelibsiz!" in (settings.get(CHAT).get("welcome") or ""))
+settings.set_many(CHAT, captcha=False, welcome_on=True, goodbye_on=True)
+reset(hard=False)
+handlers.handle_update(msg("", new_chat_members=[
+    {"id": 5555, "is_bot": False, "first_name": "Ali"}], mid=1003))
+check("captcha o'chirilganda darhol salom", "Ali" in sent_text(),
+      sent_text()[:100])
+reset(hard=False)
+handlers.handle_update(msg("", left_chat_member={"id": 5555, "is_bot": False,
+                                                "first_name": "Ali"}, mid=1004))
+check("xayrlashuv yuborildi", "chiqdi" in sent_text().lower(), sent_text()[:80])
+
+print("\n13) chat_member yangilanishi")
+reset()
+settings.set_many(CHAT, captcha=True)
+handlers.handle_update({"update_id": 13, "chat_member": {
+    "chat": {"id": CHAT, "type": "supergroup", "title": "Test guruh"},
+    "from": {"id": 444, "is_bot": False},
+    "old_chat_member": {"status": "left", "user": {"id": 444, "is_bot": False,
+                                                   "first_name": "Vali"}},
+    "new_chat_member": {"status": "member", "user": {"id": 444, "is_bot": False,
+                                                     "first_name": "Vali"}}}})
+check("chat_member → captcha boshlandi",
+      "444" in ((store.chat(CHAT) or {}).get("pending") or {}))
+
+print("\n14) Rejali xabarlar")
+reset()
+state["member_status"][ADMIN] = "administrator"
+handlers.handle_update(msg("/rejalash 30m Eslatma: efir boshlanadi", user=ADMIN))
+rows = handlers_schedule().items(CHAT)
+check("reja qo'shildi", len(rows) == 1, rows)
+check("vaqt ~30 daq", 1700 < rows[0]["at"] - __import__("time").time() < 1900)
+reset(hard=False)
+handlers.handle_update(msg("/rejalar", user=ADMIN))
+check("/rejalar ro'yxati", "#1" in sent_text(), sent_text()[:80])
+
+reset(hard=False)
+sent = handlers_schedule().run_due(now=__import__("time").time() + 1900)
+check("tick yubordi", sent == 1 and "efir" in sent_text().lower(), sent_text()[:80])
+check("bir martalik reja o'chdi", handlers_schedule().items(CHAT) == [])
+
+reset(hard=False)
+handlers.handle_update(msg("/rejalash har 1h Takroriy eslatma", user=ADMIN))
+handlers_schedule().run_due(now=__import__("time").time() + 3700)
+rows = handlers_schedule().items(CHAT)
+check("takroriy reja qoldi", len(rows) == 1 and rows[0]["every"] == 3600, rows)
+reset(hard=False)
+handlers.handle_update(msg(f"/bekorreja {rows[0]['id']}", user=ADMIN))
+check("/bekorreja o'chirdi", handlers_schedule().items(CHAT) == [])
+
+reset(hard=False)
+handlers.handle_update(msg("/rejalash xato matn", user=ADMIN))
+check("noto'g'ri formatda ogohlantirish", "Misol" in sent_text())
+
+print("\n15) tick() umumiу")
+reset(hard=False)
+res = handlers.tick()
+check("tick dict qaytardi", isinstance(res, dict) and "captcha" in res, res)
 
 # =========================================================================
 print(f"\n===== {passed} passed, {failed} failed =====")

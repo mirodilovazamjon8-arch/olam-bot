@@ -270,29 +270,45 @@ def _guard_info() -> dict:
             "ok": True,
             "state_repo": gstore._remote_ready(),
             "features": ["links", "apk", "flood", "repeat", "badwords",
-                         "warn", "mute", "ban", "panel", "log", "stats"],
+                         "warn", "mute", "ban", "panel", "log", "stats",
+                         "captcha", "welcome", "goodbye", "schedule"],
         }
     except Exception as e:
         return {"ok": False, "error": f"{type(e).__name__}: {e}"}
 
 
-def tick() -> dict:
-    """Vaqt bo'yicha ilgari surish — har yangilanishda va /tick da chaqiriladi."""
+def tick(force: bool = False) -> dict:
+    """Vaqt bo'yicha ilgari surish — har yangilanishda va /tick da chaqiriladi.
+
+    GUARD: captcha muddati tugagan a'zolarni chiqaradi + rejali xabarlarni yuboradi.
+    MAFIA: o'yin fazalarini (tun/kun/ovoz) ilgari suradi.
+    """
+    out: dict = {}
+    try:
+        from .modules.guard import handlers as guard
+
+        out["guard"] = guard.tick(force=force)
+    except Exception:
+        log.exception("guard tick failed")
+
     try:
         from .modules.mafia import database as mdb
 
         data = mdb.load_games(fresh=False)
     except Exception as e:
-        return {"ok": False, "error": str(e)[:100]}
+        out.update(ok=False, error=str(e)[:100])
+        return out
     if not data.get("games"):
-        return {"ok": True, "games": 0}
+        out.update(ok=True, games=0)
+        return out
     try:
         from .modules.mafia import handlers as mh
 
-        return asyncio.run(mh.tick_async(data))
+        out.update(asyncio.run(mh.tick_async(data)))
     except Exception as e:
         log.exception("tick failed")
-        return {"ok": False, "error": str(e)[:100], "games": len(data.get("games") or {})}
+        out.update(ok=False, error=str(e)[:100], games=len(data.get("games") or {}))
+    return out
 
 
 # =========================================================================
@@ -449,7 +465,7 @@ def app(environ, start_response):
 
     if method == "GET":
         if path == "/tick":
-            body = json.dumps(tick()).encode("utf-8")
+            body = json.dumps(tick(force=True)).encode("utf-8")
             return _reply(start_response, "200 OK", body)
         if path == "/sub":
             body = json.dumps(subscription.info(), ensure_ascii=False).encode("utf-8")
@@ -476,7 +492,7 @@ def app(environ, start_response):
 
     if method == "POST":
         if path == "/tick":
-            body = json.dumps(tick()).encode("utf-8")
+            body = json.dumps(tick(force=True)).encode("utf-8")
             return _reply(start_response, "200 OK", body)
         try:
             length = int(environ.get("CONTENT_LENGTH") or 0)

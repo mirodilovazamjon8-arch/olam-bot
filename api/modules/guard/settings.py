@@ -27,8 +27,10 @@ DEFAULTS: dict = {
     "captcha": True,         # yangi a'zo tugma bosmaguncha yozolmaydi
     "captcha_secs": 120,
     # 3) salomlashuv
+    "welcome_on": True,      # yangi a'zoga salom
+    "goodbye_on": False,     # chiqqanda xayrlashuv
     "welcome": None,         # None → standart matn
-    "goodbye": None,
+    "goodbye": None,         # None → standart matn
     "clean_service": True,   # "X guruhga qo'shildi" kabi xizmat xabarlari o'chadi
     # 4) ogohlantirish
     "warn_mute": 3,          # 3 ogohlantirish → mute
