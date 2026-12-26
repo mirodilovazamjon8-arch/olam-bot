@@ -24,6 +24,8 @@ API = f"https://api.telegram.org/bot{TOKEN}"
 # Kanal: @username yoki -100… id. Env orqali o'zgartirish mumkin.
 CHANNEL = (os.environ.get("SUB_CHANNEL") or "@Oneapp_news").strip()
 CHANNEL_URL = os.environ.get("SUB_CHANNEL_URL", "https://t.me/OneApp_News").strip()
+# Tugmada ko'rinadigan nom (matnda takrorlamaymiz — premium, ixcham)
+CHANNEL_TITLE = (os.environ.get("SUB_CHANNEL_TITLE") or "One App | News").strip()
 
 # Egasi va adminlar — obuna tekshirilmaydi
 OWNER_IDS: set[int] = {9034716064}
@@ -103,23 +105,27 @@ def check_member(user_id, force: bool = False) -> tuple[bool, str]:
 
 
 def _kb() -> dict:
+    """Ixcham klaviatura: kanal nomi + tekshirish (ortiqcha matn yo'q)."""
     return {
         "inline_keyboard": [
-            [{"text": "📢 Kanalga obuna bo'lish", "url": CHANNEL_URL}],
+            [{"text": f"🔔 {CHANNEL_TITLE}", "url": CHANNEL_URL}],
             [{"text": "✅ Tekshirish", "callback_data": CHECK_CB}],
         ]
     }
 
 
-def gate_text(first: str = "do'st") -> str:
-    return (
-        f"⚠️ {first}, botdan foydalanish uchun quyidagi kanalga obuna bo'ling:\n\n"
-        f"📢 One App | News — {CHANNEL}\n\n"
-        "1️⃣ «Kanalga obuna bo'lish» tugmasini bosing\n"
-        "2️⃣ Kanalga a'zo bo'ling\n"
-        "3️⃣ «✅ Tekshirish» tugmasini bosing\n\n"
-        "Obuna bo'lgach botning barcha imkoniyatlari ochiladi."
-    )
+# Bir qatorlik darvoza matni — hamma narsa tugmalarda
+GATE_TEXT = "⚠️ <b>Botdan foydalanish uchun quyidagi kanalga obuna bo'ling:</b>"
+
+
+def gate_text(first: str = "") -> str:
+    """Qisqa, premium darvoza matni (first — moslik uchun, ishlatilmaydi)."""
+    return GATE_TEXT
+
+
+def ui_preview() -> dict:
+    """Deploy tekshiruvi: darvoza matni va tugmalari."""
+    return {"gate_text": gate_text(), "buttons": _kb()["inline_keyboard"]}
 
 
 def send_gate(chat_id, first: str = "do'st") -> None:
@@ -129,6 +135,7 @@ def send_gate(chat_id, first: str = "do'st") -> None:
             "chat_id": chat_id,
             "text": gate_text(first),
             "reply_markup": json.dumps(_kb()),
+            "parse_mode": "HTML",
             "disable_web_page_preview": "true",
         },
     )
@@ -143,18 +150,25 @@ def answer_callback(cb: dict) -> None:
     first = (cb.get("from") or {}).get("first_name") or "do'st"
     ok, why = check_member(uid, force=True)
     if ok:
-        _api("answerCallbackQuery", {"callback_query_id": cb.get("id"), "text": "✅ Rahmat! Obuna tasdiqlandi."})
-        if chat_id and mid:
+        _api("answerCallbackQuery", {"callback_query_id": cb.get("id"), "text": "✅ Obuna tasdiqlandi"})
+        # Darvoza xabarini o'chiramiz — chat toza qoladi (pastda welcome keladi)
+        if chat_id and mid and not _api("deleteMessage", {"chat_id": chat_id, "message_id": mid})[0]:
             _api(
                 "editMessageText",
-                {"chat_id": chat_id, "message_id": mid, "text": gate_text(first) + "\n\n✅ Obuna tasdiqlandi!"},
+                {
+                    "chat_id": chat_id,
+                    "message_id": mid,
+                    "text": "✅ <b>Obuna tasdiqlandi</b>",
+                    "parse_mode": "HTML",
+                    "reply_markup": json.dumps({"inline_keyboard": []}),
+                },
             )
         return
     _api(
         "answerCallbackQuery",
         {
             "callback_query_id": cb.get("id"),
-            "text": "❌ Hali obuna bo'lmagansiz. Avval kanalga a'zo bo'ling.",
+            "text": "❌ Avval kanalga a'zo bo'ling",
             "show_alert": "true",
         },
     )
@@ -168,4 +182,5 @@ def info() -> dict:
         "bot_admin": bot_is_admin(),
         "owners": sorted(OWNER_IDS),
         "cached": len(_cache),
+        "ui": ui_preview(),
     }

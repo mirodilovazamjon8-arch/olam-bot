@@ -174,16 +174,13 @@ def send(
 
 def welcome(chat_id, first: str = "do'st") -> None:
     """Xush kelibsiz xabari + ilova tugmasi + rangli menyu."""
+    # Bitta ixcham xabar: salom + menyu (ikki xabar spam ko'rinardi)
     send(
         chat_id,
         f"Assalomu alaykum, {first}! 👋\n\n"
-        "ONE SUPER APP'ga xush kelibsiz! 🚀\n\n"
-        "O'yinlar, mazali retseptlar va foydali imkoniyatlar "
-        "sizni kutmoqda.\n\n"
-        "Boshlash uchun Boshlash tugmasini bosing",
-        inline=OPEN_APP_INLINE,
+        "ONE SUPER APP — o'yinlar, retseptlar va foydali imkoniyatlar bir joyda.",
+        menu=True,
     )
-    send(chat_id, "👇 Quyidagi menyu orqali tanlang:", menu=True)
 
 
 def _btn(text: str, label: str) -> bool:
@@ -441,6 +438,7 @@ def app(environ, start_response):
                 "token_set": bool(TOKEN),
                 "sub_channel": subscription.CHANNEL,
                 "sub_bot_admin": subscription.bot_is_admin(),
+                "gate_ui": subscription.ui_preview(),
             }
         ).encode("utf-8")
         return _reply(start_response, "200 OK", body)
