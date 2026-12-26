@@ -104,14 +104,19 @@ def check_member(user_id, force: bool = False) -> tuple[bool, str]:
     return allowed, "member" if allowed else "no"
 
 
-def _kb() -> dict:
-    """Ixcham klaviatura: kanal nomi + tekshirish (ortiqcha matn yo'q)."""
-    return {
-        "inline_keyboard": [
-            [{"text": f"🔔 {CHANNEL_TITLE}", "url": CHANNEL_URL}],
-            [{"text": "✅ Tekshirish", "callback_data": CHECK_CB}],
-        ]
-    }
+def _kb(styled: bool = True) -> dict:
+    """Ixcham klaviatura: kanal nomi + tekshirish, ikkalasi yashil.
+
+    Bot API 9.4 dan boshlab inline tugmalarga ham `style` beriladi
+    (success = yashil). Eski serverda rad etilsa — `styled=False` bilan
+    qayta yuboriladi.
+    """
+    b1 = {"text": f"🔔 {CHANNEL_TITLE}", "url": CHANNEL_URL}
+    b2 = {"text": "✅ Tekshirish", "callback_data": CHECK_CB}
+    if styled:
+        b1["style"] = "success"
+        b2["style"] = "success"
+    return {"inline_keyboard": [[b1], [b2]]}
 
 
 # Bir qatorlik darvoza matni — hamma narsa tugmalarda
@@ -125,20 +130,21 @@ def gate_text(first: str = "") -> str:
 
 def ui_preview() -> dict:
     """Deploy tekshiruvi: darvoza matni va tugmalari."""
-    return {"gate_text": gate_text(), "buttons": _kb()["inline_keyboard"]}
+    return {"gate_text": gate_text(), "buttons": _kb(True)["inline_keyboard"]}
 
 
 def send_gate(chat_id, first: str = "do'st") -> None:
-    _api(
-        "sendMessage",
-        {
-            "chat_id": chat_id,
-            "text": gate_text(first),
-            "reply_markup": json.dumps(_kb()),
-            "parse_mode": "HTML",
-            "disable_web_page_preview": "true",
-        },
-    )
+    base = {
+        "chat_id": chat_id,
+        "text": gate_text(first),
+        "parse_mode": "HTML",
+        "disable_web_page_preview": "true",
+    }
+    # Avval rangli (yashil) tugmalar bilan, rad etilsa — oddiy ko'rinishda
+    ok, err = _api("sendMessage", {**base, "reply_markup": json.dumps(_kb(True))})
+    if not ok:
+        log.warning("styled gate rejected (%s) — oddiy tugmalarga qaytamiz", err)
+        _api("sendMessage", {**base, "reply_markup": json.dumps(_kb(False))})
 
 
 def answer_callback(cb: dict) -> None:
