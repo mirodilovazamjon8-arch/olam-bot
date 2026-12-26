@@ -15,6 +15,7 @@ Natija formati::
 from __future__ import annotations
 
 import json
+import os
 import urllib.parse
 import urllib.request
 
@@ -109,6 +110,88 @@ def audius(query: str, limit: int = 2) -> list[dict]:
     return out
 
 
+def jamendo(query: str, limit: int = 2) -> list[dict]:
+    """Jamendo — CC litsenziyali **to'liq** treklar (bepul kalit: JAMENDO_ID)."""
+    cid = (os.environ.get("JAMENDO_ID") or "").strip()
+    if not cid:
+        return []
+    try:
+        data = _get("https://api.jamendo.com/v3.0/tracks/?"
+                    + urllib.parse.urlencode({
+                        "client_id": cid, "format": "json", "limit": limit,
+                        "search": query, "audioformat": "mp32",
+                        "include": "musicinfo", "order": "relevance"}))
+    except Exception:
+        return []
+    out = []
+    for t in data.get("results") or []:
+        if not t.get("audio"):
+            continue
+        out.append({
+            "kind": "full",
+            "src": "Jamendo · CC",
+            "title": t.get("name") or "",
+            "artist": t.get("artist_name") or "",
+            "dur": int(t.get("duration") or 0),
+            "url": t["audio"],
+            "cover": t.get("image") or "",
+            "link": t.get("shareurl") or "",
+        })
+    return out
+
+
+def archive(query: str, limit: int = 1) -> list[dict]:
+    """Internet Archive — faqat **CC/ochiq litsenziyali** audio yozuvlar."""
+    if len(query) < 3:
+        return []
+    params = [("q", f"({query}) AND mediatype:(audio) AND licenseurl:(*)"),
+              ("fl[]", "identifier"), ("fl[]", "licenseurl"),
+              ("rows", str(max(2, limit + 1))), ("page", "1"),
+              ("output", "json"), ("sort[]", "downloads desc")]
+    try:
+        data = _get("https://archive.org/advancedsearch.php?"
+                    + urllib.parse.urlencode(params))
+        ids = [d.get("identifier") for d in data["response"]["docs"]
+               if d.get("identifier")]
+    except Exception:
+        return []
+
+    out: list[dict] = []
+    for ident in ids:
+        if len(out) >= limit:
+            break
+        try:
+            meta = _get(f"https://archive.org/metadata/{ident}")
+        except Exception:
+            continue
+        md = meta.get("metadata") or {}
+        if not md.get("licenseurl"):
+            continue
+        mp3 = next((f for f in (meta.get("files") or [])
+                    if str(f.get("name", "")).lower().endswith(".mp3")), None)
+        if not mp3:
+            continue
+        creator = md.get("creator") or ""
+        if isinstance(creator, list):
+            creator = creator[0] if creator else ""
+        try:
+            dur = int(float(mp3.get("length") or 0))
+        except (TypeError, ValueError):
+            dur = 0
+        out.append({
+            "kind": "full",
+            "src": "Internet Archive · CC",
+            "title": str(md.get("title") or mp3.get("name") or "")[:80],
+            "artist": str(creator)[:60] or "Archive.org",
+            "dur": dur,
+            "url": f"https://archive.org/download/{ident}/"
+                   + urllib.parse.quote(str(mp3.get("name"))),
+            "cover": f"https://archive.org/services/img/{ident}",
+            "link": f"https://archive.org/details/{ident}",
+        })
+    return out
+
+
 def _score(item: dict, tokens: list[str]) -> int:
     """So'rov so'zlari ijrochi/nomda uchraydimi — moslik bahosi."""
     hay = f"{item.get('artist', '')} {item.get('title', '')}".lower()
@@ -124,6 +207,8 @@ def search(query: str, limit: int = 5) -> list[dict]:
     items = deezer(query, limit)
     items += itunes(query, 4)
     items += audius(query, 2)
+    items += jamendo(query, 2)
+    items += archive(query, 1)
 
     raw = query.lower().replace("'", "")
     tokens = [t for t in raw.split() if len(t) >= 3]

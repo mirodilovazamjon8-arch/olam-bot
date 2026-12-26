@@ -6,9 +6,9 @@ Ovozli xabar / audio: qo'shiqni aniqlash (AUDD_TOKEN bo'lsa).
 
 from __future__ import annotations
 
-import json
 import logging
 import os
+import urllib.parse
 import urllib.request
 
 from ..guard import store, tg
@@ -34,6 +34,18 @@ NO_KEY = (
 )
 
 
+def _slim(it: dict) -> dict:
+    """Holatga saqlanadigan minimal maydonlar."""
+    return {k: it.get(k) for k in ("kind", "src", "title", "artist", "dur",
+                                   "url", "cover", "link")}
+
+
+def yt_link(query: str) -> str:
+    """YouTube Music'da qonuniy to'liq tinglash havolasi."""
+    return ("https://music.youtube.com/search?q="
+            + urllib.parse.quote(query[:80]))
+
+
 # --------------------------------------------------------------------------
 # Matn → qidiruv
 # --------------------------------------------------------------------------
@@ -49,18 +61,19 @@ def handle_text(chat_id, uid, text: str) -> bool:
                 "Boshqacha yozib ko'ring (ijrochi + qo'shiq nomi).")
         return True
 
-    store.user_set(uid, res=[{k: it.get(k) for k in
-                              ("kind", "title", "artist", "dur", "url",
-                               "cover", "link")} for it in items[:MAX_ITEMS]])
+    store.user_set(uid, res=[_slim(it) for it in items[:MAX_ITEMS]])
 
     lines = [f"🎵 <b>{tg.esc(query)}</b> — natijalar\n"]
     kb = []
     for i, it in enumerate(items[:MAX_ITEMS]):
         mark = "🎧" if it["kind"] == "full" else "▶️"
+        src = f" · <i>{tg.esc(it['src'])}</i>" if it.get("src") else ""
         lines.append(f"{mark} {i + 1}. {tg.esc(it['artist'])} — "
                      f"{tg.esc(it['title'])} "
-                     f"<i>({search.pretty_dur(it['dur'])})</i>")
+                     f"<i>({search.pretty_dur(it['dur'])})</i>{src}")
         kb.append([{"text": search.label(it, i), "callback_data": f"mu:{i}"}])
+    kb.append([{"text": "🎧 To'liq versiya (YouTube Music)",
+                "url": yt_link(query)}])
     lines.append("\nPastdagi tugmani bosing — audio yuboriladi.")
     tg.send(chat_id, "\n".join(lines), inline=kb)
     return True
@@ -87,6 +100,8 @@ def handle_callback(cb: dict) -> None:
     caption = f"🎵 <b>{tg.esc(full['artist'])} — {tg.esc(full['title'])}</b>"
     if full.get("kind") == "preview":
         caption += "\n<i>30 sekundlik preview (litsenziyalangan)</i>"
+    if full.get("src"):
+        caption += f"\n<i>To'liq trek · {tg.esc(full['src'])}</i>"
     ok, err = tg.send_audio(chat_id, full["url"], title=full.get("title") or "",
                             performer=full.get("artist") or "",
                             duration=full.get("dur") or None,
@@ -148,10 +163,8 @@ def handle_voice(msg: dict, chat: dict) -> bool:
         tg.send(chat_id, text + "\n\n<i>Audio nusxasi topilmadi.</i>")
         return True
 
-    store.user_set(msg.get("from", {}).get("id"),
-                   res=[{k: it.get(k) for k in
-                         ("kind", "title", "artist", "dur", "url",
-                          "cover", "link")} for it in items[:MAX_ITEMS]])
+    store.user_set((msg.get("from") or {}).get("id"),
+                   res=[_slim(it) for it in items[:MAX_ITEMS]])
     kb = [[{"text": search.label(it, i), "callback_data": f"mu:{i}"}]
           for i, it in enumerate(items[:MAX_ITEMS])]
     tg.send(chat_id, text + "\n\nPastdagi tugma bilan tinglang 👇", inline=kb)

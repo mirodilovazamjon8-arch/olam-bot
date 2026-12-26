@@ -66,6 +66,9 @@ kb0 = str(calls[-1][1].get("reply_markup"))
 check("to'liq trek tugmada belgilangan", "to'liq" in kb0, kb0[:120])
 kb = calls[-1][1].get("reply_markup")
 check("tugmalar yuborildi", kb is not None and "mu:0" in str(kb), kb)
+check("YouTube Music havolasi",
+      "music.youtube.com" in str(calls[-1][1].get("reply_markup")),
+      str(calls[-1][1].get("reply_markup"))[:160])
 check("natijalar saqlandi",
       len(store.user_state(OWNER).get("res") or []) == 2,
       store.user_state(OWNER))
