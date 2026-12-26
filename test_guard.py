@@ -410,8 +410,10 @@ handlers.handle_update({"update_id": 16, "my_chat_member": {
     "new_chat_member": {"status": "member", "user": {"id": BOT_ID, "is_bot": True,
                                                      "first_name": "bot"}}}})
 check("bot o'zini mute qilmadi", not api_calls("restrictChatMember"))
-check("admin huquqlari haqida ko'rsatma", "admin huquq" in sent_text().lower(),
+check("qo'shilganda hech qanday xabar yo'q", not api_calls("sendMessage"),
       sent_text()[:100])
+check("guruh «Guruhim» ro'yxatiga yozildi",
+      any(g["id"] == CHAT for g in store.known_chats()), store.known_chats())
 
 reset(hard=False)
 handlers.handle_update({"update_id": 17, "chat_member": {

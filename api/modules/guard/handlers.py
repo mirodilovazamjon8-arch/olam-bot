@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 import time
 
-from ...config import ADMIN_IDS
+from ...config import ADD_GROUP_URL, ADMIN_IDS
 from . import captcha, detect, schedule, settings, store, tg, welcome
 
 log = logging.getLogger("onesuperapp.guard")
@@ -243,33 +243,43 @@ def _panel_text(chat: dict, cfg: dict) -> str:
     stl = (f"\n\n📊 O'chirilgan {st.get('delete', 0)} · warn {st.get('warn', 0)} "
            f"· mute {st.get('mute', 0)} · ban {st.get('ban', 0)} "
            f"· captcha {st.get('captcha', 0)}") if st else ""
-    return head + "\n" + body + stl
+    warn = ""
+    try:
+        if not tg.bot_can_restrict(chat.get("id")):
+            warn = ("\n\n⚠️ Botga <b>admin</b> huquqi bering: "
+                    "xabarlarni o'chirish + a'zolarni cheklash.")
+    except Exception:
+        pass
+    return head + "\n" + body + stl + warn
 
 
-def _panel_kb(cfg: dict) -> list:
+def _panel_kb(cfg: dict, target=None) -> list:
+    tail = f":{target}" if target is not None else ""
     kb, row = [], []
     for key, label in TOGGLES:
         val = bool(cfg.get("badwords")) if key == "badwords" else bool(cfg.get(key))
         row.append({"text": f"{label} {ON if val else OFF}",
-                    "callback_data": f"gd:t:{key}"})
+                    "callback_data": f"gd:t:{key}{tail}"})
         if len(row) == 2:
             kb.append(row)
             row = []
     if row:
         kb.append(row)
-    kb.append([{"text": "🔄 Yangilash", "callback_data": "gd:ref"},
+    kb.append([{"text": "🔄 Yangilash", "callback_data": f"gd:ref{tail}"},
                {"text": "✖️ Yopish", "callback_data": "gd:close"}])
     return kb
 
 
-def _panel(chat: dict, message_id: int | None = None) -> None:
+def _panel(chat: dict, message_id: int | None = None, send_to=None) -> None:
+    """Panelni ko'rsatadi. chat — sozlamalari, send_to — xabar joyi."""
     cfg = _cfg(chat["id"])
-    text, kb = _panel_text(chat, cfg), _panel_kb(cfg)
+    text, kb = _panel_text(chat, cfg), _panel_kb(cfg, chat["id"])
+    dest = send_to or chat.get("id")
     if message_id:
-        ok, _ = tg.edit(chat["id"], message_id, text, kb)
+        ok, _ = tg.edit(dest, message_id, text, kb)
         if ok:
             return
-    tg.send(chat["id"], text, inline=kb)
+    tg.send(dest, text, inline=kb)
 
 
 def _captcha_cb(cb: dict) -> None:
@@ -300,37 +310,106 @@ def _captcha_cb(cb: dict) -> None:
         welcome.greet(chat, user, cfg)
 
 
+def _chat_info(chat_id) -> dict:
+    """Saqlangan guruh ma'lumoti (id + nom)."""
+    rec = store.chat(chat_id) or {}
+    return {"id": int(chat_id),
+            "title": rec.get("title") or str(chat_id),
+            "type": rec.get("type") or "supergroup"}
+
+
+def my_groups(uid: int) -> list[dict]:
+    """Foydalanuvchi admin bo'lgan, bot qo'shilgan guruhlar."""
+    out = []
+    for item in store.known_chats():
+        try:
+            if tg.is_admin(item["id"], uid):
+                out.append(item)
+        except Exception:
+            continue
+    return out
+
+
+NO_GROUPS = (
+    "👥 <b>Guruhlaringiz</b>\n\n"
+    "Hozircha bot qo'shilgan va siz admin bo'lgan guruh yo'q.\n"
+    "Pastdagi tugma bilan qo'shing — keyin shu yerdan boshqarasiz."
+)
+
+
+def groups_card(uid: int) -> tuple[str, list]:
+    """(matn, inline klaviatura) — guruhlar ro'yxati."""
+    groups = my_groups(uid)
+    add_row = [{"text": "➕ Guruhga qo'shish", "url": ADD_GROUP_URL,
+                "style": "success"}]
+    if not groups:
+        return NO_GROUPS, [add_row]
+    kb = [[{"text": f"👥 {g['title']}"[:60], "callback_data": f"gm:{g['id']}"}]
+          for g in groups[:20]]
+    kb.append([{"text": "🔄 Yangilash", "callback_data": "gm:ref"}, add_row[0]])
+    text = ("👥 <b>Guruhlaringiz</b> — " + str(len(groups)) + " ta\n\n"
+            "Sozlamalarni ochish uchun guruh nomini bosing.")
+    return text, kb
+
+
 def _callback(cb: dict) -> None:
     data = str(cb.get("data") or "")
     msg = cb.get("message") or {}
     chat = msg.get("chat") or {}
-    chat_id = chat.get("id")
+    where = chat.get("id")
     uid = (cb.get("from") or {}).get("id")
     if data.startswith("cp:"):
         _captcha_cb(cb)
         return
-    if not chat_id or not data.startswith("gd:"):
+    if not where or not data.startswith(("gd:", "gm:")):
         return
-    if not _is_staff(chat_id, uid):
+
+    # ---- Guruhim: guruhlar ro'yxati (shaxsiy chat) ----
+    if data == "gm:ref":
+        text, kb = groups_card(uid)
+        tg.answer(cb.get("id"), "Yangilandi")
+        ok, _ = tg.edit(where, msg.get("message_id"), text, kb)
+        if not ok:
+            tg.send(where, text, inline=kb)
+        return
+    if data.startswith("gm:"):
+        try:
+            target = int(data.split(":", 1)[1])
+        except ValueError:
+            return
+        if not _is_staff(target, uid):
+            tg.answer(cb.get("id"), "Bu guruhda siz admin emassiz.", alert=True)
+            return
+        tg.answer(cb.get("id"))
+        _panel(_chat_info(target), msg.get("message_id"), send_to=where)
+        return
+
+    # ---- Panel tugmalari: gd:t:<kalit>[:<guruh>] / gd:ref[:<guruh>] ----
+    parts = data.split(":")
+    target = where
+    if len(parts) > 2 and str(parts[-1]).lstrip("-").isdigit():
+        target = int(parts[-1])
+    if not _is_staff(target, uid):
         tg.answer(cb.get("id"), "Faqat adminlar uchun.", alert=True)
         return
     if data == "gd:close":
         tg.answer(cb.get("id"))
-        tg.delete(chat_id, msg.get("message_id"))
+        tg.delete(where, msg.get("message_id"))
         return
-    if data == "gd:ref":
+    if parts[1] == "ref":
         tg.answer(cb.get("id"), "Yangilandi")
-        _panel(chat, msg.get("message_id"))
+        _panel(_chat_info(target), msg.get("message_id"), send_to=where)
         return
-    if data.startswith("gd:t:"):
-        key = data.split(":", 2)[2]
+    if parts[1] == "t":
+        key = parts[2]
         if key == "badwords":
             tg.answer(cb.get("id"),
-                      "So'zlarni /badword add so'z bilan qo'shing.", alert=True)
+                      "So'zlarni guruhda /badword add so'z bilan qo'shing.",
+                      alert=True)
             return
-        settings.toggle(chat_id, key)
+        settings.toggle(target, key)
         tg.answer(cb.get("id"))
-        _panel(chat, msg.get("message_id"))
+        _panel(_chat_info(target), msg.get("message_id"), send_to=where)
 
 
 # =========================================================================
@@ -613,27 +692,16 @@ def _arrived(chat: dict, user: dict, cfg: dict) -> None:
         welcome.greet(chat, user, cfg)
 
 
-INTRO = (
-    "🛡 <b>Guruh himoyasi tayyor</b>\n\n"
-    "Spam, reklama, APK fayl va havolalarni avtomatik o'chiraman, "
-    "yangi a'zolarga captcha qo'yaman.\n\n"
-    "<b>Menga quyidagi admin huquqlarini bering:</b>\n"
-    "• Xabarlarni o'chirish\n"
-    "• A'zolarni cheklash (mute/ban)\n\n"
-    "Keyin: /guard — boshqaruv paneli\n"
-    "/captcha on · /setwelcome matn · /rejalash 2h matn · /help"
-)
-
-
 def _on_my_member(cm: dict) -> None:
     """Bot guruhga qo'shildi/olib tashlandi."""
     chat = cm.get("chat") or {}
     if chat.get("type") not in ("group", "supergroup", "channel"):
         return
     new = (cm.get("new_chat_member") or {}).get("status")
-    old = (cm.get("old_chat_member") or {}).get("status")
-    if new in ("member", "administrator") and old in ("left", "kicked", None):
-        tg.send(chat.get("id"), INTRO)
+    if new in ("member", "administrator"):
+        store.remember_chat(chat)          # "Guruhim" ro'yxati uchun
+    elif new in ("left", "kicked"):
+        store.forget_chat(chat.get("id"))
 
 
 def _on_chat_member(cm: dict) -> None:
@@ -685,7 +753,7 @@ def handle_update(update: dict) -> bool:
     """Guruh/kanal yangilanishlarini qayta ishlaydi. True — o'zi yutib yubordi."""
     try:
         cb = update.get("callback_query")
-        if cb and str(cb.get("data") or "").startswith(("gd:", "cp:")):
+        if cb and str(cb.get("data") or "").startswith(("gd:", "gm:", "cp:")):
             _callback(cb)
             return True
 
@@ -726,6 +794,7 @@ def handle_update(update: dict) -> bool:
         if sender.get("is_bot"):
             return False
 
+        store.remember_chat(chat)
         cfg = _cfg(chat_id)
         if not cfg["on"]:
             return False

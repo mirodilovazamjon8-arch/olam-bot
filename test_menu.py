@@ -3,6 +3,7 @@
 Ishga tushirish:  python test_menu.py
 """
 
+import json
 import os
 import sys
 
@@ -20,7 +21,11 @@ sent: list = []
 idx._api = lambda method, payload: sent.append((method, payload))
 
 
+tg_calls: list = []
+
+
 def fake(method, params):
+    tg_calls.append((method, dict(params)))
     if method == "getChatMember":
         return True, {"status": "administrator", "can_restrict_members": True}
     if method == "getMe":
@@ -29,6 +34,17 @@ def fake(method, params):
 
 
 tg._transport = fake
+
+
+def markup(payload) -> dict:
+    """index.send reply_markup'ni JSON satr sifatida beradi."""
+    raw = payload.get("reply_markup")
+    if isinstance(raw, str):
+        try:
+            return json.loads(raw)
+        except Exception:
+            return {}
+    return raw or {}
 
 passed = failed = 0
 
@@ -62,13 +78,48 @@ icon = idx._menu(True)["keyboard"]
 ilabels = [b["text"] for row in icon for b in row]
 check("ikonkali menyuda ham «Guruhim»", "Guruhim" in ilabels, ilabels)
 
-print("\n2) Shaxsiy chatda bosish")
+print("\n2) Shaxsiy chatda bosish — guruhlar ro'yxati")
 sent.clear()
 idx.handle(upd("👥 Guruhim", OWNER))
 text = sent[0][1].get("text", "") if sent else ""
-check("karta yuborildi", "Guruhim" in text, text[:60])
+check("ro'yxat kartasi", "Guruhlaringiz" in text, text[:60])
 check("qo'shish tugmasi",
       "startgroup" in str(sent[0][1].get("reply_markup", "")) if sent else False)
+
+print("\n2b) Guruh ro'yxatda chiqadi va sozlamalari ochiladi")
+store.remember_chat({"id": CHAT, "type": "supergroup", "title": "Mening guruhim"})
+sent.clear()
+idx.handle(upd("👥 Guruhim", OWNER))
+kb = markup(sent[0][1]).get("inline_keyboard", []) if sent else []
+flat = [b for row in kb for b in row]
+check("guruh tugmasi bor",
+      any(b.get("callback_data") == f"gm:{CHAT}" for b in flat), flat)
+check("guruh nomi tugmada",
+      any("Mening guruhim" in b.get("text", "") for b in flat), flat)
+
+sent.clear()
+tg_calls.clear()
+idx.handle({"update_id": 9, "callback_query": {
+    "id": "g1", "data": f"gm:{CHAT}",
+    "from": {"id": OWNER, "is_bot": False, "first_name": "Azam"},
+    "message": {"message_id": 40, "chat": {"id": OWNER, "type": "private"}}}})
+etext = " ".join(str(p.get("text", "")) for m, p in tg_calls
+                 if m == "editMessageText")
+check("panel shaxsiy chatda ochildi", "Himoya paneli" in etext, etext[:80])
+kb2 = [b for m, p in tg_calls if m == "editMessageText"
+       for row in markup(p).get("inline_keyboard", []) for b in row]
+check("panel tugmalari guruhga bog'langan",
+      any(str(b.get("callback_data", "")).endswith(f":{CHAT}") for b in kb2),
+      [b.get("callback_data") for b in kb2][:3])
+
+sent.clear()
+settings.set_many(CHAT, links=True)
+idx.handle({"update_id": 10, "callback_query": {
+    "id": "g2", "data": f"gd:t:links:{CHAT}",
+    "from": {"id": OWNER, "is_bot": False, "first_name": "Azam"},
+    "message": {"message_id": 40, "chat": {"id": OWNER, "type": "private"}}}})
+check("toggle guruhda qo'llandi", settings.get(CHAT)["links"] is False,
+      settings.get(CHAT)["links"])
 
 print("\n3) Guruhda bosish — holat kartasi")
 sent.clear()

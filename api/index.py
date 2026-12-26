@@ -70,6 +70,16 @@ GROUP_MAFIA_HELP = (
 )
 
 
+GROUP_HELP = (
+    "🛡 <b>Guruh himoyasi</b>\n\n"
+    "/guard — boshqaruv paneli (admin)\n"
+    "/rules — guruh qoidalari\n"
+    "/warn · /mute · /ban — javob qilib (admin)\n"
+    "/captcha on|off · /setwelcome matn\n"
+    "/rejalash 2h matn — rejali xabar\n\n"
+    "🎭 Mafia: /mafiya · /qoidalar · /reyting"
+)
+
 GROUP_CARD = (
     "👥 <b>Guruhim</b>\n\n"
     "Botni guruhingizga qo'shing — guruh o'zi himoyalanadi:\n"
@@ -324,6 +334,7 @@ def _guard_info() -> dict:
         return {
             "ok": True,
             "state_repo": gstore._remote_ready(),
+            "groups": len(gstore.known_chats()),
             "features": ["links", "apk", "flood", "repeat", "badwords",
                          "warn", "mute", "ban", "panel", "log", "stats",
                          "captcha", "welcome", "goodbye", "schedule"],
@@ -438,11 +449,9 @@ def handle(update: dict) -> None:
             return
         if text.startswith("/"):
             base = text.split()[0].split("@")[0]
-            if base in ("/start", "/help"):
-                send(
-                    chat_id,
-                    f"Assalomu alaykum, {first}! 👋\n\n" + GROUP_MAFIA_HELP,
-                )
+            # /start — jim (guruhga qo'shilganda hech narsa chiqmasin)
+            if base == "/help":
+                send(chat_id, GROUP_HELP)
         return
 
     # ---- /gate — egasi darvoza ko'rinishini sinab ko'radi ----
@@ -450,9 +459,16 @@ def handle(update: dict) -> None:
         subscription.send_gate(chat_id, first)
         return
 
-    # ---- 👥 Guruhim (shaxsiy chat) ----
+    # ---- 👥 Guruhim (shaxsiy chat) — bot qo'shilgan guruhlar ro'yxati ----
     if _btn(text, "Guruhim"):
-        send(chat_id, GROUP_CARD, inline=GROUP_ADD_INLINE)
+        try:
+            from .modules.guard import handlers as guard
+
+            title, kb = guard.groups_card(uid)
+            send(chat_id, title, inline=kb)
+        except Exception:
+            log.exception("groups card failed")
+            send(chat_id, GROUP_CARD, inline=GROUP_ADD_INLINE)
         return
 
     # ---- /start va "Boshlash" ----

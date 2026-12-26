@@ -138,6 +138,47 @@ def chat_mut(chat_id) -> tuple[dict, dict]:
     return data, rec
 
 
+def remember_chat(chat_obj: dict) -> None:
+    """Bot qo'shilgan guruhni eslab qoladi (Guruhim ro'yxati uchun)."""
+    cid = chat_obj.get("id")
+    ctype = chat_obj.get("type")
+    if not cid or ctype not in ("group", "supergroup"):
+        return
+    title = (chat_obj.get("title") or "").strip()
+    rec = chat(cid) or {}
+    if rec and rec.get("title") == title and rec.get("type") == ctype \
+            and not rec.get("left"):
+        return                                   # o'zgarish yo'q — yozmaymiz
+    data, rec = chat_mut(cid)
+    rec["title"] = title
+    rec["type"] = ctype
+    rec.pop("left", None)
+    save(data)
+
+
+def forget_chat(chat_id) -> None:
+    """Bot guruhdan chiqarildi — ro'yxatdan olib tashlaymiz."""
+    data, rec = chat_mut(chat_id)
+    rec["left"] = True
+    save(data)
+
+
+def known_chats() -> list[dict]:
+    """Bot qo'shilgan guruhlar: [{id, title}]."""
+    out = []
+    for key, rec in (load().get("chats") or {}).items():
+        if (rec or {}).get("left"):
+            continue
+        if (rec or {}).get("type") not in ("group", "supergroup"):
+            continue
+        try:
+            cid = int(key)
+        except (TypeError, ValueError):
+            continue
+        out.append({"id": cid, "title": (rec.get("title") or str(cid))})
+    return out
+
+
 def stats(chat_id) -> dict:
     return load().get("stats", {}).get(str(chat_id), {})
 
