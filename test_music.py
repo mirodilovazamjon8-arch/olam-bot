@@ -92,6 +92,9 @@ check("sendAudio chaqirildi", len(audio) == 1, [m for m, _ in calls])
 check("trek metasi", audio and audio[0]["title"] == "Nazorat"
       and audio[0]["performer"] == "Sevara Nazarxon", audio[:1])
 check("preview izohi", audio and "preview" in audio[0].get("caption", ""))
+check("audio bilan to'liq tinglash tugmasi",
+      audio and "music.youtube.com" in str(audio[0].get("reply_markup")),
+      str(audio[0].get("reply_markup"))[:120])
 
 reset()
 music.handle_callback({"id": "m2", "data": "mu:9",

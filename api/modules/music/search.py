@@ -195,50 +195,81 @@ def archive(query: str, limit: int = 1) -> list[dict]:
 def _score(item: dict, tokens: list[str]) -> int:
     """So'rov so'zlari ijrochi/nomda uchraydimi — moslik bahosi."""
     hay = f"{item.get('artist', '')} {item.get('title', '')}".lower()
-    hay = hay.replace("'", "").replace("‘", "").replace("`", "")
+    for ch in ("'", "\u2018", "\u2019", "`"):
+        hay = hay.replace(ch, "")
     return sum(1 for t in tokens if t and t in hay)
 
 
+def _tokens(text: str) -> list[str]:
+    text = (text or "").lower()
+    for ch in ("'", "\u2018", "\u2019", "`"):
+        text = text.replace(ch, "")
+    return [t for t in text.split() if len(t) >= 2]
+
+
+def _collect(query: str, limit: int, everything: bool) -> list[dict]:
+    items = deezer(query, limit) + itunes(query, 4)
+    if everything:                       # to'liq treklar faqat birinchi urinishda
+        items += audius(query, 2) + jamendo(query, 2) + archive(query, 1)
+    return items
+
+
 def search(query: str, limit: int = 5) -> list[dict]:
-    """Deezer + iTunes + Audius → moslik bo'yicha saralash, takrorlarsiz."""
+    """Deezer + iTunes (+ Audius/Jamendo/Archive) — moslik bo'yicha saralash.
+
+    Agar to'liq so'rov bo'yicha mos natija kam bo'lsa, so'rov qisqartirilib
+    qayta uriniladi (masalan «oq ilon oppoq ilon» → «oq ilon»).
+    Mos kelmagan natijalar ko'rsatilmaydi.
+    """
     query = (query or "").strip()
     if len(query) < 2:
         return []
-    items = deezer(query, limit)
-    items += itunes(query, 4)
-    items += audius(query, 2)
-    items += jamendo(query, 2)
-    items += archive(query, 1)
 
-    raw = query.lower().replace("'", "")
-    tokens = [t for t in raw.split() if len(t) >= 3]
+    tokens = _tokens(query)
+    longer = [t for t in tokens if len(t) >= 3]
+    if longer:                           # 2 harfli bo'laklar shovqin qiladi
+        tokens = longer
+    words = query.split()
+    variants = [query]
+    for n in (2, 3):
+        v = " ".join(words[:n])
+        if len(words) > n and v not in variants:
+            variants.append(v)
 
-    seen, scored = set(), []
-    for it in items:
-        key = (it["title"].lower().strip(), it["artist"].lower().strip())
-        if key in seen or not it.get("title"):
-            continue
-        seen.add(key)
-        scored.append((_score(it, tokens), it))
+    best: list[dict] = []
+    seen: set = set()
+    for i, variant in enumerate(variants[:3]):
+        raw = _collect(variant, limit, everything=(i == 0))
+        vt = _tokens(variant)
+        vt = [t for t in vt if len(t) >= 3] or vt
+        scored = []
+        for it in raw:
+            if not it.get("title"):
+                continue
+            key = (it["title"].lower().strip(), it["artist"].lower().strip())
+            if key in seen:
+                continue
+            seen.add(key)
+            scored.append((max(_score(it, tokens), _score(it, vt)), it))
+        scored.sort(key=lambda p: -p[0])
+        good = [it for sc, it in scored if sc > 0]
+        if len(good) > len(best):
+            best = good
+        if len(best) >= 3:
+            break
 
-    if tokens:
-        best = [it for sc, it in scored if sc > 0]
-        if len(best) < 3:                     # juda kam mos kelsa — hammasi
-            best = [it for _, it in scored]
-    else:
-        best = [it for _, it in scored]
-
-    # to'liq treklar ham ro'yxatda bo'lsin (oxirida, joy bo'lsa)
+    if not best:
+        return []
     out = best[:limit]
-    for sc, it in scored:
-        if it["kind"] == "full" and it not in out and len(out) < limit + 2:
+    for it in best:
+        if it.get("kind") == "full" and it not in out and len(out) < limit + 2:
             out.append(it)
     return out
 
 
 def prepare(item: dict) -> dict:
-    """Yuborishdan oldin to'liq trek havolasini aniqlaymiz."""
-    if item.get("kind") == "full":
+    """Yuborishdan oldin to'liq trek havolasini aniqlaymiz (302 → CDN)."""
+    if item.get("kind") == "full" and "audius" in item.get("url", ""):
         item = dict(item)
         item["url"] = _resolve(item["url"])
     return item
@@ -247,10 +278,12 @@ def prepare(item: dict) -> dict:
 def label(item: dict, idx: int) -> str:
     """Tugma matni: '1. Ijrochi — Nom'."""
     tag = " · to'liq" if item.get("kind") == "full" else ""
-    text = f"{idx + 1}. {item['artist']} — {item['title']}{tag}"
+    text = f"{idx + 1}. {item.get('artist', '')} — {item.get('title', '')}{tag}"
     return text[:64]
 
 
 def pretty_dur(sec: int) -> str:
     sec = int(sec or 0)
+    if sec <= 0:
+        return "--:--"
     return f"{sec // 60}:{sec % 60:02d}"

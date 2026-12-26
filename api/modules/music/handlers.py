@@ -102,10 +102,14 @@ def handle_callback(cb: dict) -> None:
         caption += "\n<i>30 sekundlik preview (litsenziyalangan)</i>"
     if full.get("src"):
         caption += f"\n<i>To'liq trek · {tg.esc(full['src'])}</i>"
+    kb = [[{"text": "🎧 To'liq tinglash",
+            "url": yt_link(f"{full.get('artist', '')} {full.get('title', '')}")}]]
+    if full.get("link"):
+        kb[0].append({"text": "🔗 Manba", "url": full["link"]})
     ok, err = tg.send_audio(chat_id, full["url"], title=full.get("title") or "",
                             performer=full.get("artist") or "",
                             duration=full.get("dur") or None,
-                            caption=caption)
+                            caption=caption, inline=kb)
     if not ok:
         tg.send(chat_id, f"⚠️ Audio yuborilmadi: {tg.esc(err)}")
 
