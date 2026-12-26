@@ -121,6 +121,27 @@ idx.handle({"update_id": 10, "callback_query": {
 check("toggle guruhda qo'llandi", settings.get(CHAT)["links"] is False,
       settings.get(CHAT)["links"])
 
+print("\n2c) HTML teglar render bo'ladi (parse_mode)")
+sent.clear()
+idx.handle(upd("👥 Guruhim", OWNER))
+payload = sent[0][1] if sent else {}
+check("parse_mode=HTML yuborildi", payload.get("parse_mode") == "HTML",
+      payload.get("parse_mode"))
+
+print("\n2d) HTML xato bo'lsa — oddiy matnda qayta urinadi")
+calls_log = []
+def bad_api(method, payload):
+    calls_log.append(payload.get("parse_mode"))
+    if payload.get("parse_mode") == "HTML":
+        raise RuntimeError("Bad Request: can't parse entities")
+    sent.append((method, payload))
+idx._api = bad_api
+sent.clear()
+idx.handle(upd("👥 Guruhim", OWNER))
+idx._api = lambda method, payload: sent.append((method, payload))
+check("HTML xato → oddiy matn bilan yuborildi",
+      bool(sent) and sent[0][1].get("parse_mode") is None, calls_log)
+
 print("\n3) Guruhda bosish — holat kartasi")
 sent.clear()
 store.record(CHAT, "delete", 5, "havola")

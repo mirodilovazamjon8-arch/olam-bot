@@ -52,23 +52,6 @@ OPEN_APP_INLINE = [
     ]
 ]
 
-GROUP_MAFIA_HELP = (
-    "🎭 GURUHDA MAFIA — ONE MAFIA\n\n"
-    "Botni guruhga qo'shing va /mafiya deb yozing.\n"
-    "5-20 kishi qo'shiladi → /boshlash.\n"
-    "Rollar shaxsiy chatda keladi: 🔫 Don/Mafia, 🕵️ Komissar, "
-    "👨‍⚕️ Doktor, 👨‍🌾 Tinch aholi.\n"
-    "🌙 Tun —30s, ☀️ Munozara —60s, 🗳 Ovoz —30s.\n\n"
-    "Buyruqlar:\n"
-    "/mafiya — yangi o'yin\n"
-    "/qoshilish — qo'shilish\n"
-    "/boshlash — boshlash\n"
-    "/holat — o'yin holati\n"
-    "/qoidalar — qoidalar\n"
-    "/reyting — TOP10\n"
-    "/profil — shaxsiy statistika"
-)
-
 
 GROUP_HELP = (
     "🛡 <b>Guruh himoyasi</b>\n\n"
@@ -226,15 +209,24 @@ def send(
     else:
         variants = [None]
 
+    # HTML birinchi, keyin oddiy matn (teglar noto'g'ri bo'lsa ham xabar ketadi)
     for markup in variants:
-        payload = {"chat_id": chat_id, "text": text}
-        if markup is not None:
-            payload["reply_markup"] = json.dumps(markup)
-        try:
-            _api("sendMessage", payload)
-            return
-        except Exception:
-            continue
+        for mode in ("HTML", None):
+            payload = {"chat_id": chat_id, "text": text}
+            if mode:
+                payload["parse_mode"] = mode
+            if markup is not None:
+                payload["reply_markup"] = json.dumps(markup)
+            try:
+                _api("sendMessage", payload)
+                return
+            except Exception:
+                continue
+
+
+def _esc(text) -> str:
+    return (str(text or "").replace("&", "&amp;")
+            .replace("<", "&lt;").replace(">", "&gt;"))
 
 
 def welcome(chat_id, first: str = "do'st") -> None:
@@ -242,7 +234,7 @@ def welcome(chat_id, first: str = "do'st") -> None:
     # Bitta ixcham xabar: salom + menyu (ikki xabar spam ko'rinardi)
     send(
         chat_id,
-        f"Assalomu alaykum, {first}! 👋\n\n"
+        f"Assalomu alaykum, {_esc(first)}! 👋\n\n"
         "ONE SUPER APP — o'yinlar, retseptlar va foydali imkoniyatlar bir joyda.",
         menu=True,
     )
