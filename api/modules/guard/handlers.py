@@ -601,7 +601,7 @@ def _arrived(chat: dict, user: dict, cfg: dict) -> None:
     """Yangi a'zo: captcha yoki salomlashuv."""
     chat_id = chat.get("id")
     uid = user.get("id")
-    if not uid:
+    if not uid or user.get("is_bot"):
         return
     store.record(chat_id, "join", uid, "", stat=False)
     if tg.is_admin(chat_id, uid):
@@ -611,6 +611,29 @@ def _arrived(chat: dict, user: dict, cfg: dict) -> None:
             return
     if cfg.get("welcome_on"):
         welcome.greet(chat, user, cfg)
+
+
+INTRO = (
+    "🛡 <b>Guruh himoyasi tayyor</b>\n\n"
+    "Spam, reklama, APK fayl va havolalarni avtomatik o'chiraman, "
+    "yangi a'zolarga captcha qo'yaman.\n\n"
+    "<b>Menga quyidagi admin huquqlarini bering:</b>\n"
+    "• Xabarlarni o'chirish\n"
+    "• A'zolarni cheklash (mute/ban)\n\n"
+    "Keyin: /guard — boshqaruv paneli\n"
+    "/captcha on · /setwelcome matn · /rejalash 2h matn · /help"
+)
+
+
+def _on_my_member(cm: dict) -> None:
+    """Bot guruhga qo'shildi/olib tashlandi."""
+    chat = cm.get("chat") or {}
+    if chat.get("type") not in ("group", "supergroup", "channel"):
+        return
+    new = (cm.get("new_chat_member") or {}).get("status")
+    old = (cm.get("old_chat_member") or {}).get("status")
+    if new in ("member", "administrator") and old in ("left", "kicked", None):
+        tg.send(chat.get("id"), INTRO)
 
 
 def _on_chat_member(cm: dict) -> None:
@@ -666,8 +689,14 @@ def handle_update(update: dict) -> bool:
             _callback(cb)
             return True
 
+        # --- botning o'zi qo'shildi/chiqarildi ---
+        mine = update.get("my_chat_member")
+        if mine:
+            _on_my_member(mine)
+            return True
+
         # --- a'zo qo'shildi/chiqdi (chat_member yangilanishi) ---
-        cm = update.get("chat_member") or update.get("my_chat_member")
+        cm = update.get("chat_member")
         if cm:
             _on_chat_member(cm)
             return True

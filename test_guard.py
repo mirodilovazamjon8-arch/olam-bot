@@ -395,10 +395,33 @@ reset(hard=False)
 handlers.handle_update(msg("/rejalash xato matn", user=ADMIN))
 check("noto'g'ri formatda ogohlantirish", "Misol" in sent_text())
 
-print("\n15) tick() umumiу")
+print("\n15) tick() umumiy")
 reset(hard=False)
 res = handlers.tick()
 check("tick dict qaytardi", isinstance(res, dict) and "captcha" in res, res)
+
+print("\n16) Bot guruhga qo'shilganda")
+reset(hard=False)
+handlers.handle_update({"update_id": 16, "my_chat_member": {
+    "chat": {"id": CHAT, "type": "supergroup", "title": "Test guruh"},
+    "from": {"id": ADMIN, "is_bot": False},
+    "old_chat_member": {"status": "left", "user": {"id": BOT_ID, "is_bot": True,
+                                                   "first_name": "bot"}},
+    "new_chat_member": {"status": "member", "user": {"id": BOT_ID, "is_bot": True,
+                                                     "first_name": "bot"}}}})
+check("bot o'zini mute qilmadi", not api_calls("restrictChatMember"))
+check("admin huquqlari haqida ko'rsatma", "admin huquq" in sent_text().lower(),
+      sent_text()[:100])
+
+reset(hard=False)
+handlers.handle_update({"update_id": 17, "chat_member": {
+    "chat": {"id": CHAT, "type": "supergroup", "title": "Test guruh"},
+    "from": {"id": ADMIN, "is_bot": False},
+    "old_chat_member": {"status": "left", "user": {"id": 6666, "is_bot": True,
+                                                   "first_name": "boshqa bot"}},
+    "new_chat_member": {"status": "member", "user": {"id": 6666, "is_bot": True,
+                                                     "first_name": "boshqa bot"}}}})
+check("boshqa botga captcha qo'yilmadi", not api_calls("restrictChatMember"))
 
 # =========================================================================
 print(f"\n===== {passed} passed, {failed} failed =====")
