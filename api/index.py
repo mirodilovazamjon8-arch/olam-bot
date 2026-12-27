@@ -160,9 +160,10 @@ def _menu(icon: bool) -> dict:
                 {"text": "🍳 Retseptlar", "style": "success"},
             ],
             [
+                {"text": "🎵 Musiqa", "style": "success"},
                 {"text": "👥 Guruhim", "style": "success"},
-                {"text": "🎧 Qo'llab-quvvatlash", "style": "success"},
             ],
+            [{"text": "🎧 Qo'llab-quvvatlash", "style": "success"}],
         ]
     return {
         "keyboard": rows,
@@ -318,6 +319,16 @@ async def _diag_async() -> dict:
     return r
 
 
+def _music_info() -> dict:
+    """Musiqa moduli holati (GET / uchun)."""
+    try:
+        from .modules.music import handlers as music
+
+        return {"ok": True, **music.debug_state()}
+    except Exception as e:
+        return {"ok": False, "error": f"{type(e).__name__}: {e}"}
+
+
 def _guard_info() -> dict:
     """GUARD moduli yuklanganini tekshirish uchun (GET /)."""
     try:
@@ -389,6 +400,19 @@ def handle(update: dict) -> None:
     except Exception:
         log.exception("guard failed")
 
+    # ---- Callback: 🎵 musiqa tugmalari ----
+    cb = update.get("callback_query")
+    if cb:
+        data = str(cb.get("data") or "")
+        if data.startswith("mu:"):
+            try:
+                from .modules.music import handlers as music
+
+                music.handle_callback(cb)
+            except Exception:
+                log.exception("music callback failed")
+            return
+
     # ---- Callback: ONE MAFIA tugmalari → aiogram ----
     cb = update.get("callback_query")
     if cb:
@@ -412,6 +436,17 @@ def handle(update: dict) -> None:
     chat_id = chat.get("id")
     ctype = chat.get("type") or "private"
     text = (msg.get("text") or "").strip()
+
+    # ---- 🎙 Ovozli xabar → «Shazam» (faqat shaxsiy chatda) ----
+    if chat_id and ctype == "private" and (msg.get("voice") or msg.get("audio")):
+        try:
+            from .modules.music import handlers as music
+
+            if music.handle_voice(msg, chat):
+                return
+        except Exception:
+            log.exception("music voice failed")
+
     if not chat_id or not text:
         return
     first = (msg.get("from") or {}).get("first_name") or "do'st"
@@ -449,6 +484,29 @@ def handle(update: dict) -> None:
     # ---- /gate — egasi darvoza ko'rinishini sinab ko'radi ----
     if text.startswith("/gate") and uid in subscription.OWNER_IDS:
         subscription.send_gate(chat_id, first)
+        return
+
+    # ---- 🎵 Musiqa (faqat pastki tugma yoki /musiqa orqali) ----
+    if _btn(text, "Musiqa"):
+        try:
+            from .modules.music import handlers as music
+
+            music.start(chat_id, uid)
+        except Exception:
+            log.exception("music start failed")
+        return
+
+    if text.startswith("/musiqa"):
+        try:
+            from .modules.music import handlers as music
+
+            arg = text[7:].strip()
+            if arg:
+                music.handle_text(chat_id, uid, arg)
+            else:
+                music.start(chat_id, uid)
+        except Exception:
+            log.exception("music command failed")
         return
 
     # ---- 👥 Guruhim (shaxsiy chat) — bot qo'shilgan guruhlar ro'yxati ----
@@ -499,6 +557,7 @@ def handle(update: dict) -> None:
             "/menu — 🎮 O'yinlar menyusi\n"
             "/mafiya — guruhda ONE MAFIA o'yini\n"
             "/guard — guruh himoyasi paneli\n"
+            "🎵 Pastki «Musiqa» tugmasi — qo'shiq qidiruvi\n"
             "/qoidalar — o'yin qoidalari\n"
             "/reyting — TOP10\n"
             "/profil — shaxsiy statistika\n\n"
@@ -510,6 +569,18 @@ def handle(update: dict) -> None:
     if _btn(text, "🏠 Menyu"):
         send(chat_id, "👇 Menyu:", menu=True)
         return
+
+    # ---- 🎵 «Musiqa» tugmasidan keyin yozilgan matn ----
+    if ctype == "private" and len(text) >= 2 and not text.startswith("/"):
+        try:
+            from .modules.music import handlers as music
+
+            if music.pending(uid):
+                music.clear(uid)
+                if music.handle_text(chat_id, uid, text):
+                    return
+        except Exception:
+            log.exception("music search failed")
 
     send(chat_id, "Buyruqni bilmadim. /start yoki /help yozing.")
 
@@ -557,6 +628,7 @@ def app(environ, start_response):
                 "sub_bot_admin": subscription.bot_is_admin(),
                 "gate_ui": subscription.ui_preview(),
                 "guard": _guard_info(),
+                "music": _music_info(),
             }
         ).encode("utf-8")
         return _reply(start_response, "200 OK", body)

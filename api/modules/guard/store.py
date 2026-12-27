@@ -33,7 +33,7 @@ LOG_PER_CHAT = 40      # /log da ko'rsatiladigan oxirgi yozuvlar
 
 _lock = threading.Lock()
 _cache: dict = {"data": None, "ts": 0.0}
-_MEM: dict = {"chats": {}, "log": [], "stats": {}}
+_MEM: dict = {"chats": {}, "log": [], "stats": {}, "users": {}}
 
 
 # --------------------------------------------------------------------------
@@ -160,6 +160,18 @@ def forget_chat(chat_id) -> None:
     """Bot guruhdan chiqarildi — ro'yxatdan olib tashlaymiz."""
     data, rec = chat_mut(chat_id)
     rec["left"] = True
+    save(data)
+
+
+def user_state(uid) -> dict:
+    """Foydalanuvchi holati (masalan musiqa qidiruv natijalari)."""
+    return (load().get("users") or {}).get(str(uid)) or {}
+
+
+def user_set(uid, **fields) -> None:
+    data = load(fresh=True)
+    rec = data.setdefault("users", {}).setdefault(str(uid), {})
+    rec.update(fields)
     save(data)
 
 

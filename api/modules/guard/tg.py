@@ -78,6 +78,24 @@ def edit(chat_id, message_id, text: str, inline: list | None = None):
     return call("editMessageText", **params)
 
 
+def send_audio(chat_id, url: str, title: str = "", performer: str = "",
+               duration=None, caption: str = "", inline=None):
+    """Audio'ni havola orqali yuboradi (Telegram o'zi yuklab oladi)."""
+    params = {"chat_id": chat_id, "audio": url}
+    if title:
+        params["title"] = title[:60]
+    if performer:
+        params["performer"] = performer[:60]
+    if duration:
+        params["duration"] = int(duration)
+    if caption:
+        params["caption"] = caption[:1000]
+        params["parse_mode"] = "HTML"
+    if inline:
+        params["reply_markup"] = json.dumps({"inline_keyboard": inline})
+    return call("sendAudio", **params)
+
+
 def delete(chat_id, message_id):
     return call("deleteMessage", chat_id=chat_id, message_id=message_id)
 
