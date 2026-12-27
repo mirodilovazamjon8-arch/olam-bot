@@ -9,6 +9,8 @@
 """
 
 import asyncio
+import hashlib
+import hmac
 import json
 import logging
 import os
@@ -31,6 +33,10 @@ logging.basicConfig(
 log = logging.getLogger("onesuperapp")
 
 TOKEN = os.environ.get("TELEGRAM_TOKEN", "")
+
+# Telegram webhook siri: token'dan deterministik olinadi (qo'shimcha env kerak emas).
+# setWebhook(secret_token=...) ga aynan shu qiymat yuboriladi.
+WEBHOOK_SECRET = hashlib.sha256(f"wh:{TOKEN}".encode()).hexdigest()[:48]
 API = f"https://api.telegram.org/bot{TOKEN}"
 
 # Mini App manzili — "Boshlash" tugmasi shuni ochadi
@@ -562,6 +568,13 @@ def app(environ, start_response):
         return _reply(start_response, "200 OK", body)
 
     if method == "POST":
+        # ---- Xavfsizlik: soxta update'lar (boshqa odam Telegram nomidan
+        # POST qilishi) to'siladi — faqat Telegram yuboradigan maxfiy sarlavha.
+        got = environ.get("HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN") or ""
+        if not hmac.compare_digest(got, WEBHOOK_SECRET):
+            return _reply(start_response, "403 Forbidden",
+                          b'{"ok": false, "error": "forbidden"}')
+
         if path == "/tick":
             body = json.dumps(tick(force=True)).encode("utf-8")
             return _reply(start_response, "200 OK", body)
