@@ -29,8 +29,51 @@ PATH = os.environ.get("MODEL_PATH", "racing/models/cobalt.glb").strip()
 BRANCH = os.environ.get("MODEL_BRANCH", "main").strip()
 MAX_BYTES = 20 * 1024 * 1024           # Telegram getFile chegarasi
 OK_EXT = (".glb", ".gltf", ".zip")
+CARS_JSON = os.environ.get("CARS_JSON", "racing/models/cars.json").strip()
 
-__all__ = ["handle_document", "put_file", "REPO", "PATH"]
+__all__ = ["handle_document", "put_file", "slugify", "register_car", "REPO", "PATH"]
+
+
+CYR = {"а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "yo", "ж": "j",
+       "з": "z", "и": "i", "й": "y", "к": "k", "л": "l", "м": "m", "н": "n", "о": "o",
+       "п": "p", "р": "r", "с": "s", "т": "t", "у": "u", "ф": "f", "х": "x", "ц": "ts",
+       "ч": "ch", "ш": "sh", "щ": "sh", "ъ": "", "ы": "i", "ь": "", "э": "e", "ю": "yu",
+       "я": "ya", "ў": "o", "қ": "q", "ғ": "g", "ҳ": "h"}
+
+
+def slugify(name: str) -> str:
+    """'Chevrolet Cobalt.glb' → 'chevrolet-cobalt'."""
+    base = str(name or "").rsplit("/", 1)[-1]
+    for ext in (".glb", ".gltf", ".zip"):
+        if base.lower().endswith(ext):
+            base = base[: -len(ext)]
+            break
+    base = "".join(CYR.get(ch.lower(), ch) for ch in base)
+    out = "".join(ch.lower() if ch.isascii() and ch.isalnum() else "-" for ch in base)
+    out = "-".join(part for part in out.split("-") if part)
+    return out[:40] or "car"
+
+
+def _get_json(path: str) -> dict:
+    url = f"https://api.github.com/repos/{REPO}/contents/{path}?ref={BRANCH}"
+    try:
+        res = _api(url)
+        return json.loads(base64.b64decode(res.get("content") or "").decode("utf-8"))
+    except Exception:
+        return {}
+
+
+def register_car(slug: str, label: str, size: int, length: float | None = None) -> dict:
+    """cars.json katalogini yangilaydi (garaj ro'yxati)."""
+    catalog = _get_json(CARS_JSON) or {"cars": []}
+    cars = [c for c in catalog.get("cars", []) if c.get("id") != slug]
+    entry = {"id": slug, "name": label, "file": f"models/{slug}.glb",
+             "size": size, "len": length or 4.48}
+    cars.insert(0, entry)
+    catalog["cars"] = cars[:24]
+    put_file(json.dumps(catalog, ensure_ascii=False, indent=1).encode(),
+             f"garage: {label} ({slug})", path=CARS_JSON)
+    return catalog
 
 
 # ---------------------------------------------------------------------------
@@ -131,7 +174,8 @@ def handle_document(msg: dict, chat: dict) -> bool:
         return True
 
     tg.send(chat_id, f"⏳ Qabul qilindi: <b>{tg.esc(name)}</b> "
-                     f"({size / 1048576:.1f} MB). Saqlanmoqda…")
+                     f"({size / 1048576:.1f} MB). Garajga saqlanmoqda…\n"
+                     "<i>Qolgan mashinalarni ham ketma-ket yuborishingiz mumkin.</i>")
 
     data = _download(doc.get("file_id"))
     if not data:
@@ -146,8 +190,12 @@ def handle_document(msg: dict, chat: dict) -> bool:
             return True
         data = inner
 
+    slug = slugify(name)
+    path = f"racing/models/{slug}.glb"
+    label = " ".join(w.capitalize() for w in slug.replace("-", " ").split())
+
     try:
-        res = put_file(data, f"model: {name} (bot orqali yuklandi)")
+        res = put_file(data, f"model: {name} (bot orqali yuklandi)", path=path)
     except Exception as e:
         log.exception("model upload failed")
         tg.send(chat_id, f"⚠️ GitHub'ga saqlanmadi: <code>{tg.esc(type(e).__name__)}: "
@@ -155,12 +203,19 @@ def handle_document(msg: dict, chat: dict) -> bool:
         return True
 
     commit = ((res.get("commit") or {}).get("sha") or "")[:7]
+    total = 0
+    try:
+        catalog = register_car(slug, label, len(data))
+        total = len(catalog.get("cars") or [])
+    except Exception:
+        log.exception("cars.json yangilanmadi")
+
     tg.send(chat_id,
-            "✅ <b>Model saqlandi</b>\n\n"
-            f"📁 <code>{tg.esc(PATH)}</code>\n"
+            f"✅ <b>{tg.esc(label)}</b> garajga qo'shildi\n\n"
+            f"📁 <code>{tg.esc(path)}</code>\n"
             f"📦 {len(data) / 1048576:.1f} MB · commit <code>{commit or '—'}</code>\n"
-            f"🔗 https://github.com/{REPO}/blob/{BRANCH}/{PATH}\n\n"
-            "Vercel 1–2 daqiqada yangilanadi, keyin o'yin haqiqiy modelni yuklaydi.")
+            f"🚗 Garajda: <b>{total}</b> ta mashina\n\n"
+            "Vercel 1–2 daqiqada yangilanadi — o'yindagi garajdan tanlab olasiz.")
     return True
 
 
