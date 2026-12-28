@@ -324,6 +324,16 @@ async def _diag_async() -> dict:
     return r
 
 
+def _upload_info() -> dict:
+    """GLB qabul qiluvchi holati."""
+    try:
+        from .modules.upload import handler as uploader
+
+        return {"ok": True, **uploader.info()}
+    except Exception as e:
+        return {"ok": False, "error": f"{type(e).__name__}: {e}"}
+
+
 def _guard_info() -> dict:
     """GUARD moduli yuklanganini tekshirish uchun (GET /)."""
     try:
@@ -413,11 +423,23 @@ def handle(update: dict) -> None:
             _feed(update)
         return
 
-    msg = update.get("message") or update.get("edited_message") or {}
+    msg = (update.get("message") or update.get("edited_message")
+           or update.get("channel_post") or update.get("edited_channel_post") or {})
     chat = msg.get("chat") or {}
     chat_id = chat.get("id")
     ctype = chat.get("type") or "private"
     text = (msg.get("text") or "").strip()
+
+    # ---- 📦 GLB model qabul qilish (egasi yoki bot admin bo'lgan kanal) ----
+    if chat_id and msg.get("document"):
+        try:
+            from .modules.upload import handler as uploader
+
+            if uploader.handle_document(msg, chat):
+                return
+        except Exception:
+            log.exception("model upload failed")
+
     if not chat_id or not text:
         return
     first = (msg.get("from") or {}).get("first_name") or "do'st"
@@ -563,6 +585,7 @@ def app(environ, start_response):
                 "sub_bot_admin": subscription.bot_is_admin(),
                 "gate_ui": subscription.ui_preview(),
                 "guard": _guard_info(),
+                "upload": _upload_info(),
             }
         ).encode("utf-8")
         return _reply(start_response, "200 OK", body)
