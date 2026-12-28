@@ -440,6 +440,16 @@ def handle(update: dict) -> None:
         except Exception:
             log.exception("model upload failed")
 
+    # ---- 🔗 Havola orqali model import (20 MB dan katta fayllar) ----
+    if chat_id and ctype == "private" and "http" in text:
+        try:
+            from .modules.upload import handler as uploader
+
+            if uploader.handle_url(text, chat_id, (msg.get("from") or {}).get("id")):
+                return
+        except Exception:
+            log.exception("model url import failed")
+
     if not chat_id or not text:
         return
     first = (msg.get("from") or {}).get("first_name") or "do'st"

@@ -15,6 +15,7 @@ import io
 import json
 import logging
 import os
+import re
 import urllib.error
 import urllib.request
 import zipfile
@@ -27,7 +28,8 @@ log = logging.getLogger("onesuperapp.upload")
 REPO = os.environ.get("MODEL_REPO", "mirodilovazamjon8-arch/olam-miniapp").strip()
 PATH = os.environ.get("MODEL_PATH", "racing/models/cobalt.glb").strip()
 BRANCH = os.environ.get("MODEL_BRANCH", "main").strip()
-MAX_BYTES = 20 * 1024 * 1024           # Telegram getFile chegarasi
+MAX_BYTES = 20 * 1024 * 1024           # Telegram getFile chegarasi (document)
+MAX_URL_BYTES = 120 * 1024 * 1024       # havola orqali yuklab olish chegarasi
 OK_EXT = (".glb", ".gltf", ".zip")
 CARS_JSON = os.environ.get("CARS_JSON", "racing/models/cars.json").strip()
 
@@ -168,9 +170,13 @@ def handle_document(msg: dict, chat: dict) -> bool:
     if size > MAX_BYTES:
         tg.send(chat_id,
                 f"⚠️ Fayl juda katta: {size / 1048576:.1f} MB.\n"
-                f"Telegram bot orqali {MAX_BYTES // 1048576} MB gacha yuklab olinadi.\n"
-                "Yechim: modelni Draco bilan siqib qayta eksport qiling "
-                "yoki ZIP qilib kichraytiring.")
+                f"Telegram bot orqali {MAX_BYTES // 1048576} MB gacha olinadi "
+                f"(bu Telegram cheklovi).\n\n"
+                "<b>Katta fayl uchun yechim — havola:</b>\n"
+                "1) faylni <code>catbox.moe</code> yoki <code>0x0.st</code> ga yuklang "
+                "(telefonda ham 1 daqiqa);\n"
+                "2) shu chatga havolani tashlang — men o‘zim yuklab olib, garajga qo‘shaman "
+                f"({MAX_URL_BYTES // 1048576} MB gacha).")
         return True
 
     tg.send(chat_id, f"⏳ Qabul qilindi: <b>{tg.esc(name)}</b> "
@@ -216,6 +222,93 @@ def handle_document(msg: dict, chat: dict) -> bool:
             f"📦 {len(data) / 1048576:.1f} MB · commit <code>{commit or '—'}</code>\n"
             f"🚗 Garajda: <b>{total}</b> ta mashina\n\n"
             "Vercel 1–2 daqiqada yangilanadi — o'yindagi garajdan tanlab olasiz.")
+    return True
+
+
+# ---------------------------------------------------------------------------
+# Havola orqali import (>20 MB fayllar uchun)
+# ---------------------------------------------------------------------------
+URL_RE = re.compile(r"https?://\S+", re.I)
+
+
+def _download_url(url: str) -> tuple[bytes, str]:
+    """Havoladan faylni yuklab oladi (oqim bilan, hajm chegarasi bilan)."""
+    req = urllib.request.Request(url, headers={"User-Agent": "onesuperapp-bot"})
+    buf = bytearray()
+    with urllib.request.urlopen(req, timeout=60) as r:
+        name = url.rsplit("/", 1)[-1].split("?")[0] or "model.glb"
+        while True:
+            chunk = r.read(256 * 1024)
+            if not chunk:
+                break
+            buf.extend(chunk)
+            if len(buf) > MAX_URL_BYTES:
+                raise ValueError("file too large")
+    return bytes(buf), name
+
+
+def handle_url(text: str, chat_id: int, uid: int) -> bool:
+    """Xabar ichidagi havolani yuklab, garajga qo'shadi."""
+    if not uid or int(uid) not in config.ADMIN_IDS:
+        return False
+    m = URL_RE.search(text or "")
+    if not m:
+        return False
+    url = m.group(0).rstrip(".,)")
+    low = url.lower()
+    if not any(k in low for k in (".glb", ".gltf", ".zip", "catbox.moe", "0x0.st",
+                                  "file.io", "tmpfiles.org", "raw.githubusercontent")):
+        return False
+
+    tg.send(chat_id, f"⏳ Havoladan yuklanmoqda…\n<code>{tg.esc(url[:90])}</code>")
+    try:
+        data, name = _download_url(url)
+    except Exception as e:
+        tg.send(chat_id, f"⚠️ Havoladan yuklab bo‘lmadi: <code>{tg.esc(str(e))[:120]}</code>")
+        return True
+
+    if len(data) < 64:
+        tg.send(chat_id, "⚠️ Fayl bo‘sh yoki noto‘g‘ri havola.")
+        return True
+
+    # formatni aniqlash
+    if data[:4] == b"glTF":
+        name = (name if name.lower().endswith(".glb") else "model.glb")
+    elif data[:2] == b"PK":
+        inner = _unzip_glb(data)
+        if not inner:
+            tg.send(chat_id, "⚠️ ZIP ichida .glb topilmadi (havola HTML sahifa bo‘lishi mumkin).")
+            return True
+        data = inner
+        name = "model.glb"
+    else:
+        tg.send(chat_id, "⚠️ Bu GLB fayl emas (havola yuklab olish sahifasi bo‘lishi mumkin). "
+                         "To‘g‘ridan-to‘g‘ri fayl havolasini yuboring.")
+        return True
+
+    slug = slugify(name if name.lower() != "model.glb" else "model")
+    path = f"racing/models/{slug}.glb"
+    label = " ".join(w.capitalize() for w in slug.replace("-", " ").split())
+    try:
+        res = put_file(data, f"model: {name} (havoladan)", path=path)
+    except Exception as e:
+        tg.send(chat_id, f"⚠️ GitHub'ga saqlanmadi: <code>{tg.esc(str(e))[:140]}</code>")
+        return True
+
+    total = 0
+    try:
+        catalog = register_car(slug, label, len(data))
+        total = len(catalog.get("cars") or [])
+    except Exception:
+        log.exception("cars.json yangilanmadi")
+
+    commit = ((res.get("commit") or {}).get("sha") or "")[:7]
+    tg.send(chat_id,
+            f"✅ <b>{tg.esc(label)}</b> garajga qo‘shildi\n\n"
+            f"📁 <code>{tg.esc(path)}</code>\n"
+            f"📦 {len(data) / 1048576:.1f} MB · commit <code>{commit or '—'}</code>\n"
+            f"🚗 Garajda: <b>{total}</b> ta mashina\n\n"
+            "Vercel 1–2 daqiqada yangilanadi.")
     return True
 
 
